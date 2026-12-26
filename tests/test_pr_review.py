@@ -86,6 +86,125 @@ class PacketTests(unittest.TestCase):
         with self.assertRaises(self.review.Stop):
             self.packet(self.base)
 
+    def test_empty_revision_is_not_an_implicit_latest_request(self):
+        with self.assertRaisesRegex(self.review.Stop, "커밋"):
+            self.packet("")
+        self.assertEqual(self.packet()["revision"], self.latest)
+
+    def test_explicit_old_revision_has_actionable_diagnostic(self):
+        directory = self.results(self.head)
+        with self.assertRaisesRegex(self.review.Stop, "--historical"):
+            self.draft(directory)
+
+    def test_empty_files_have_visible_metadata_but_no_line_anchors(self):
+        self.latest = self.commit("marker", "")
+        added = self.packet()["files"]
+        self.assertEqual(len(added), 2)
+        marker = next(item for item in added if item["path"] == "marker")
+        self.assertEqual(marker["targets"], [])
+        self.assertIn("빈 파일 추가", marker["lines"][0])
+        self.base = self.latest
+        self.git("rm", "-q", "marker")
+        self.git("commit", "-qm", "delete marker")
+        self.latest = self.git("rev-parse", "HEAD")
+        removed = self.packet()["files"][0]
+        self.assertIn("빈 파일 삭제", removed["lines"][0])
+        self.assertEqual(removed["targets"], [])
+
+    def test_only_empty_files_support_explained_nonapplicability_not_invented_lines(self):
+        self.base = self.latest
+        self.latest = self.commit("empty.txt", "")
+        directory = self.results()
+        for role in self.review.ROLES:
+            path = directory / (role + ".json")
+            data = json.loads(path.read_bytes())
+            data["findings"] = []
+            for row in data["probes"]:
+                row.update(path="empty.txt", line="FILE", status="na", observed="빈 파일")
+            path.write_text(json.dumps(data))
+        output = self.draft(directory)
+        self.assertIn("검토 미완료", output)
+        self.assertIn("빈 파일 추가", output)
+        data["probes"][0]["status"] = "checked"
+        path.write_text(json.dumps(data))
+        with self.assertRaises(self.review.Stop):
+            self.draft(directory)
+
+    def test_environment_coverage_is_required_even_when_the_language_changes(self):
+        self.latest = self.commit("sample.rs", "fn example() {}\n")
+        bundle = self.packet()
+        text = self.review.prompt(bundle, "tests", "sample")
+        self.assertIn('"check": "environment"', text)
+        self.assertIn("운영체제", text)
+        self.assertIn("복구", text)
+        directory = self.results()
+        path = directory / "tests.json"
+        data = json.loads(path.read_bytes())
+        data["probes"] = [p for p in data["probes"] if p["check"] != "environment"]
+        path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(self.review.Stop, "tests 점검"):
+            self.draft(directory)
+
+    def test_mode_only_is_not_treated_as_empty_file(self):
+        self.base = self.latest
+        self.git("update-index", "--chmod=+x", "a.py")
+        self.git("commit", "-qm", "mode")
+        self.latest = self.git("rev-parse", "HEAD")
+        with self.assertRaises(self.review.Stop):
+            self.packet()
+
+    def test_whitespace_variants_remain_distinct_and_single_line(self):
+        samples = ("A B", "A\tB", "A\u00a0B", r"A\tB", "A\nB", "A\rB", "A\u2028B", "A\u2029B")
+        rendered = [self.review.safe_text(value) for value in samples]
+        self.assertEqual(len(set(rendered)), len(samples))
+        self.assertIn(r"A\tB", rendered)
+        self.assertIn(r"A\u00a0B", rendered)
+        for value in rendered:
+            self.assertEqual(value.splitlines(), [value])
+        directory = self.results()
+        for role, sample in zip(self.review.ROLES, samples[:3], strict=True):
+            file = directory / (role + ".json")
+            data = json.loads(file.read_bytes())
+            data["findings"][0]["scenario"] = sample
+            data["probes"][0]["case"] = sample
+            file.write_text(json.dumps(data))
+        self.assertIn("후보 3건", self.draft(directory))
+
+    def test_blocked_field_reports_only_safe_metadata(self):
+        directory = self.results()
+        path = directory / "flow.json"
+        report = json.loads(path.read_bytes())
+        private = "Bearer " + "X" * 14
+        report["findings"][0]["effect"] = private
+        path.write_text(json.dumps(report))
+        with self.assertRaises(self.review.Stop) as raised:
+            self.draft(directory)
+        message = str(raised.exception)
+        self.assertIn("flow.findings[1].effect", message)
+        self.assertIn("인증 헤더", message)
+        self.assertNotIn(private, message)
+        self.assertNotIn("X" * 4, message)
+
+    def test_sensitive_scan_near_size_cap_is_bounded(self):
+        code = (
+            "from scripts.pr_review import SENSITIVE, MAX_BYTES\n"
+            "for unit in ('a', 'a+', '._-', 'b:'):\n"
+            "    assert SENSITIVE.search(unit * (MAX_BYTES // len(unit))) is None\n"
+        )
+        subprocess.run(
+            [sys.executable, "-B", "-c", code], cwd=SCRIPT.parents[1], timeout=5, check=True
+        )
+
+    def test_sensitive_patterns_still_stop_at_long_delimited_fields(self):
+        for text in (
+            "a" * 300 + "@" + "example.invalid",
+            "scheme+db://" + "name:" + "x:y" + "@server",
+            "prefix " + "Bearer " + "w" * 18,
+            "Password" + " = " + "y" * 16,
+        ):
+            with self.assertRaises(self.review.Stop):
+                self.review.safe_text(text)
+
     def test_each_perspective_has_its_own_inspection_contract(self):
         bundle = self.packet()
         prompts = [self.review.prompt(bundle, role, "trial") for role in self.review.ROLES]
