@@ -1,0 +1,233 @@
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+SCRIPT = Path(__file__).resolve().parents[1] / "scripts/pr_review.py"
+
+
+class CommandTests(unittest.TestCase):
+    def test_prepare_requires_explicit_target(self):
+        run = subprocess.run(
+            [sys.executable, "-IB", str(SCRIPT), "prepare"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        self.assertEqual(run.returncode, 2)
+        self.assertIn("--repo", run.stderr)
+        self.assertIn("--pr", run.stderr)
+
+
+class PacketTests(unittest.TestCase):
+    def setUp(self):
+        from scripts import pr_review
+
+        self.review = pr_review
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name)
+        self.git("init", "-q")
+        self.git("commit", "--allow-empty", "-qm", "private base note")
+        self.base = self.git("rev-parse", "HEAD")
+        self.head = self.commit("a.py", "print('source')\n")
+        self.latest = self.commit("a.py", "print('later code')\n")
+        self.target = ("owner/project", 17)
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+            cwd=self.repo,
+            text=True,
+        ).strip()
+
+    def commit(self, name, text):
+        (self.repo / name).write_text(text, encoding="utf-8")
+        self.git("add", "--", name)
+        self.git("commit", "-qm", "private change note")
+        return self.git("rev-parse", "HEAD")
+
+    def packet(self, rev=None):
+        with patch.object(
+            self.review, "remote", return_value=(self.base, self.latest, [self.head, self.latest])
+        ):
+            return self.review.prepare(self.repo, *self.target, rev)
+
+    def test_historical_snapshot_excludes_later_code_and_repository_metadata(self):
+        (self.repo / "untracked").write_text("local notes")
+        bundle = self.packet(self.head)
+        self.assertEqual(bundle["revision"], self.head)
+        text = self.review.prompt(bundle, "contract")
+        self.assertIn("print('source')", text)
+        for forbidden in (
+            "later code",
+            "local notes",
+            "private change note",
+            self.head,
+            self.latest,
+            "owner/project",
+            "private base note",
+        ):
+            self.assertNotIn(forbidden, text)
+        self.assertIn("later code", self.review.prompt(self.packet(), "contract"))
+
+    def test_not_a_pr_commit_is_refused(self):
+        with self.assertRaises(self.review.Stop):
+            self.packet(self.base)
+
+    def test_deleted_and_added_lines_but_not_context_are_valid_targets(self):
+        hunk = self.review.changes("demo.py", "same\nold\nend\n", "same\nnew\nend\n")
+        self.assertEqual(hunk["targets"], ["L2", "R2"])
+        self.assertIn(" 1 same", hunk["lines"])
+        self.assertIn("-2 old", hunk["lines"])
+        self.assertIn("+2 new", hunk["lines"])
+
+    def test_no_partial_review_on_size_limits_or_special_files(self):
+        with patch.object(self.review, "MAX_BYTES", 5), self.assertRaises(self.review.Stop):
+            self.packet()
+        (self.repo / "alias").symlink_to("a.py")
+        self.git("add", "alias")
+        self.git("commit", "-qm", "alias")
+        self.latest = self.git("rev-parse", "HEAD")
+        with self.assertRaises(self.review.Stop):
+            self.packet()
+
+    def test_no_hidden_mismatch_in_responses(self):
+        directory = self.results()
+        path = directory / "flow.json"
+        for body in ('{"summary":"ok","findings":[],"findings":[]}', '{"summary": "oops"'):
+            with self.subTest(body=body):
+                path.write_text(body)
+                with self.assertRaisesRegex(self.review.Stop, "flow"):
+                    self.draft(directory)
+
+    def test_changed_base_stops_even_if_revision_unchanged(self):
+        directory = self.results()
+        with patch.object(
+            self.review, "remote", return_value=(self.head, self.latest, [self.latest])
+        ):
+            with self.assertRaises(self.review.Stop):
+                self.review.draft(self.repo, directory)
+
+    def test_empty_findings_not_a_review_approval(self):
+        directory = self.results()
+        for role in self.review.ROLES:
+            (directory / (role + ".json")).write_text('{"summary":"검토","findings":[]}')
+        self.assertIn("후보 0건", self.draft(directory))
+        self.assertIn("자동 승인·게시·머지 없음", self.draft(directory))
+
+    def test_no_partial_packet_for_sensitive_binary_or_unreadable_content(self):
+        for body in ("hello\x00there", "TOKEN = 'do-not-print'", "bad\u202etext"):
+            with self.subTest(body=body):
+                self.latest = self.commit("a.py", body)
+                with self.assertRaises(self.review.Stop):
+                    self.packet()
+
+    def test_only_projected_read_calls(self):
+        with patch.object(
+            self.review,
+            "command",
+            side_effect=[
+                f"{self.base} {self.latest} 2 public public",
+                f"{self.head}\n{self.latest}\n",
+                f"{self.base} {self.latest} 2 public public",
+            ],
+        ) as call:
+            self.assertEqual(
+                self.review.remote(*self.target), (self.base, self.latest, [self.head, self.latest])
+            )
+        for item in call.call_args_list:
+            cmd = item.args[0]
+            self.assertEqual(cmd[:4], ["gh", "api", "--method", "GET"])
+            self.assertIn("--jq", cmd)
+            self.assertNotRegex(" ".join(cmd), "comments|reviews|\\.body|message|issues")
+
+    def test_nonpublic_repo_and_incomplete_history_stop(self):
+        for visibility, count in (("private", 2), ("public", 3)):
+            meta = f"{self.base} {self.latest} {count} {visibility} public"
+            with (
+                patch.object(
+                    self.review,
+                    "command",
+                    side_effect=[
+                        meta,
+                        f"{self.head}\n{self.latest}\n",
+                        meta,
+                    ],
+                ),
+                self.assertRaises(self.review.Stop),
+            ):
+                self.review.remote(*self.target)
+
+    def results(self, revision=None):
+        bundle = self.packet(revision)
+        directory = self.review.save_packet(bundle)
+        self.addCleanup(shutil.rmtree, directory)
+        issue = dict(
+            path="a.py",
+            line="R1",
+            severity="중간",
+            title="결과 오류",
+            scenario="입력 예시",
+            effect="동작 설명",
+            fix="수정안",
+            test="확인 방법",
+        )
+        for role in self.review.ROLES:
+            obj = {"summary": "검토 결과", "findings": [issue]}
+            (directory / (role + ".json")).write_text(json.dumps(obj))
+        return directory
+
+    def draft(self, directory, historical=False):
+        with patch.object(
+            self.review, "remote", return_value=(self.base, self.latest, [self.head, self.latest])
+        ):
+            return self.review.draft(self.repo, directory, historical)
+
+    def test_draft_consolidates_identical_reports_and_never_posts(self):
+        directory = self.results()
+        output = self.draft(directory)
+        self.assertIn("초안", output)
+        self.assertEqual(output.count("결과 오류"), 1)
+        self.assertIn("a.py", output)
+        self.assertIn(self.latest, output)
+        self.assertEqual(output, self.draft(directory))
+
+    def test_changed_head_only_allowed_for_explicit_replay(self):
+        directory = self.results(self.head)
+        with self.assertRaisesRegex(self.review.Stop, "최신"):
+            self.draft(directory)
+        self.assertIn("과거", self.draft(directory, True))
+
+    def test_modified_or_missing_inputs_are_rejected(self):
+        directory = self.results()
+        prompt = directory / "flow.txt"
+        original = prompt.read_text()
+        prompt.write_text(original + "extra answer")
+        with self.assertRaises(self.review.Stop):
+            self.draft(directory)
+        prompt.write_text(original)
+        (directory / "tests.json").unlink()
+        with self.assertRaises(self.review.Stop):
+            self.draft(directory)
+
+    def test_rejects_invented_locations_and_unsafe_replies(self):
+        directory = self.results()
+        path = directory / "flow.json"
+        original = path.read_text()
+        for field, value in (
+            ("line", "R99"),
+            ("path", "another.py"),
+            ("test", ""),
+            ("severity", "unknown"),
+            ("title", "token=secret_value"),
+        ):
+            data = json.loads(original)
+            data["findings"][0][field] = value
+            path.write_text(json.dumps(data))
+            with self.subTest(field=field), self.assertRaises(self.review.Stop):
+                self.draft(directory)
