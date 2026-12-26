@@ -69,8 +69,13 @@ def source(data, key, name, collection, identifier):
                 except (ValueError, TypeError):
                     raise Incomplete(f"{name} 이력 날짜 오류") from None
                 require(changed <= stamp.date(), f"{name} 미래 이력")
-        require(number not in unique or row == unique[number], f"{name} 중복 내용 충돌")
-        unique[number] = row
+        if number in unique:
+            # 객체 키 순서는 무시하되 중첩된 값에서도 false와 0 등을 구분한다.
+            previous = json.dumps(unique[number], sort_keys=True, allow_nan=False)
+            current = json.dumps(row, sort_keys=True, allow_nan=False)
+            require(previous == current, f"{name} 중복 내용 충돌")
+        else:
+            unique[number] = row
     require(
         type(part.get("total")) is int and part["total"] == len(unique), f"{name} 전체 건수 불일치"
     )
@@ -262,6 +267,11 @@ def render(data):
     for ref, pulls in linked.items():
         if ref not in known:
             groups["분류 확인 필요"].extend(f"  PR #{pr['number']} 연결 미확인" for pr in pulls)
+        elif ref not in tickets:
+            # 다른 팀의 티켓 정보와 검토 요청은 브리핑에 가져오지 않는다.
+            groups.setdefault("팀 범위 밖 연결", []).extend(
+                f"  PR #{pr['number']} 팀 조건 밖" for pr in pulls
+            )
     lines = [
         f"아침 브리핑  ·  {stamp:%Y-%m-%d %H:%M} KST  ·  가상 자료 / 읽기 전용",
         f"조회 완료  Jira {jira['total']}건 · GitHub PR {github['total']}건 · 팀 조건 일치 {len(tickets)}건",

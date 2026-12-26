@@ -108,11 +108,33 @@ class Classification(unittest.TestCase):
     def test_deduplication_is_independent_of_source_order(self):
         original = self.brief()
         for rows in (self.tickets, self.pulls):
-            rows.append(deepcopy(rows[0]))
+            rows.append(dict(reversed(rows[0].items())))
             rows.reverse()
         self.assertEqual(self.brief(), original)
         self.pulls[0]["state"] = "closed"
         with self.assertRaisesRegex(run.Incomplete, "GitHub 중복"):
+            self.brief()
+
+    def test_duplicate_type_conflicts_are_rejected_in_both_orders(self):
+        for rows, field, value, source in (
+            (self.tickets, "operations", 0, "Jira"),
+            (self.pulls, "ticket", 42.0, "GitHub"),
+        ):
+            for position in (0, len(rows)):
+                with self.subTest(source=source, position=position):
+                    rows.insert(position, {**rows[0], field: value})
+                    try:
+                        with self.assertRaisesRegex(run.Incomplete, f"{source} 중복 내용 충돌"):
+                            self.brief()
+                    finally:
+                        rows.pop(position)
+
+    def test_nested_duplicate_types_are_checked_even_in_arrays(self):
+        self.tickets[0]["decision"]["choices"] = [True, False]
+        duplicate = deepcopy(self.tickets[0])
+        duplicate["decision"]["choices"] = [1, 0]
+        self.tickets.append(duplicate)
+        with self.assertRaisesRegex(run.Incomplete, "Jira 중복 내용 충돌"):
             self.brief()
 
     def test_team_match_is_explicit_and_both_categories_count_once(self):
@@ -191,6 +213,33 @@ class Classification(unittest.TestCase):
         self.assertIn("선행 관계 미확인", text)
         self.assertIn("이력 미확인", text)
         self.assertNotIn("티켓 777 미완료", text)
+
+    def test_out_of_team_prs_are_accounted_for_without_disclosing_ticket_details(self):
+        self.jira["team"]["label"] = "different-team"
+        text = self.brief()
+        self.assertIn("팀 조건 일치 0건", text)
+        self.assertIn("팀 범위 밖 연결 3건", text)
+        self.assertNotIn("확인할 항목 없음", text)
+        self.assertNotIn("분류 확인 필요", text)
+        self.assertNotIn("결정 대기", text)
+        self.assertNotIn("티켓 42", text)
+        self.assertNotIn("실습 안내서", text)
+        for number in (18, 19, 20):
+            self.assertEqual(text.count(f"PR #{number}"), 1)
+
+    def test_known_exclusions_are_distinct_from_unknown_links(self):
+        self.pulls[0]["ticket"] = 99
+        self.pulls[1]["ticket"] = 888
+        self.pulls[2].pop("ticket")
+        text = self.brief()
+        self.assertIn("팀 범위 밖 연결 1건", text)
+        self.assertIn("PR #18 팀 조건 밖", text)
+        self.assertNotIn("PR #18 연결 미확인", text)
+        self.assertIn("분류 확인 필요 2건", text)
+        self.assertIn("PR #19 연결 미확인", text)
+        self.assertIn("PR #20 연결 미확인", text)
+        self.assertNotIn("티켓 99", text)
+        self.assertNotIn("리뷰 대기", text)
 
     def test_review_must_be_requested_from_me_and_ready(self):
         pr = self.pulls[0]
