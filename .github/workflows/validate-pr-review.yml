@@ -6,14 +6,25 @@ on:
     paths:
       - ".claude/skills/pr-automation/**"
       - "scripts/pr_review.py"
+      - "scripts/review_context.py"
+      - "scripts/pr_evaluate.py"
       - "tests/test_pr_review.py"
+      - "tests/test_pr_evaluation.py"
+      - "tests/test_review_verification.py"
+      - "tests/test_review_handoffs.py"
       - ".github/workflows/validate-pr-review.yml"
       - "docs/pr-review.md"
+      - "docs/review-evaluation.md"
   push:
     branches: [main]
     paths:
       - "scripts/pr_review.py"
+      - "scripts/review_context.py"
+      - "scripts/pr_evaluate.py"
       - "tests/test_pr_review.py"
+      - "tests/test_pr_evaluation.py"
+      - "tests/test_review_verification.py"
+      - "tests/test_review_handoffs.py"
       - ".github/workflows/validate-pr-review.yml"
 
 permissions:
@@ -29,4 +40,6 @@ jobs:
         with:
           persist-credentials: false
       - name: Run isolated tests without PR content or model credentials
-        run: python3 -B -m unittest discover -s tests -p 'test_pr_review.py' -v
+        run: |
+          python3 -B -m unittest discover -s tests -p 'test_*review*.py' -v
+          python3 -B -m unittest discover -s tests -p 'test_pr_evaluation.py' -v

@@ -10,3 +10,4 @@ __pycache__/
 *.local.json
 examples/*.json
 !examples/morning.json
+/.review-local/
