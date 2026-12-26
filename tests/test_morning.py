@@ -1,5 +1,6 @@
 import io
 import json
+import re
 import subprocess
 import sys
 import unicodedata
@@ -184,6 +185,21 @@ class Classification(unittest.TestCase):
         self.pulls[0]["state"] = "merged"
         self.assertNotIn("완료 후 열린 PR", self.brief())
 
+    def test_external_prerequisite_can_block_without_showing_its_details(self):
+        self.tickets[1]["blocked_by"] = [99]
+        text = self.brief()
+        self.assertIn("2. 티켓 43", text)
+        self.assertIn("차단 · 팀 밖 선행 업무 미완료", text)
+        self.assertNotIn("선행 관계 미확인", text)
+        self.assertNotIn("티켓 99", text)
+        self.assertNotIn("차단 상태", text)
+        self.tickets[-1]["state"] = "done"
+        self.assertNotIn("차단", self.brief())
+        self.assertNotIn("선행 관계 미확인", self.brief())
+        self.tickets[-1]["state"] = "unconfirmed"
+        with self.assertRaisesRegex(run.Incomplete, "Jira 상태"):
+            self.brief()
+
     def test_multiple_prs_do_not_imply_completion(self):
         self.pulls[2]["ticket"] = 44
         text = self.brief()
@@ -241,6 +257,27 @@ class Classification(unittest.TestCase):
         self.assertNotIn("티켓 99", text)
         self.assertNotIn("리뷰 대기", text)
 
+    def test_each_pr_appears_once_in_details_including_inactive_and_completed_work(self):
+        self.tickets[0]["sprint"] = 7
+        self.tickets[2]["state"] = "done"
+        for number, ticket in [(21, 99), (22, None), (23, 42), (24, 43)]:
+            self.pulls.append({**self.pulls[0], "number": number, "ticket": ticket})
+        self.github["total"] = len(self.pulls)
+        text = self.brief()
+        focus, details = text.split("현재 스프린트", 1)
+        self.assertNotIn("티켓 42", focus)
+        self.assertIn("진행 범위 밖 연결 3건", details)
+        self.assertIn("PR #18 스프린트·운영 범위 밖", details)
+        self.assertIn("PR #19 완료된 업무", details)
+        self.assertIn("PR #23 스프린트·운영 범위 밖", details)
+        self.assertIn("PR #21 팀 조건 밖", details)
+        self.assertIn("PR #22 연결 미확인", details)
+        self.assertCountEqual(
+            re.findall(r"PR #(\d+)", details), [str(pr["number"]) for pr in self.pulls]
+        )
+        self.pulls.reverse()
+        self.assertEqual(self.brief(), text)
+
     def test_review_must_be_requested_from_me_and_ready(self):
         pr = self.pulls[0]
         for state, review in (
@@ -295,6 +332,9 @@ class Classification(unittest.TestCase):
             (self.tickets[0], "operations", 0),
             (self.tickets[0], "blocked_by", [True]),
             (self.tickets[0], "changed", "2026-06-16"),
+            (self.tickets[-1], "sprint", False),
+            (self.tickets[-1], "operations", 0),
+            (self.tickets[-1], "blocked_by", [False]),
             (self.pulls[0], "ticket", True),
             (self.pulls[0], "requested", "2026-06-16"),
             (self.pulls[0], "state", "unknown"),
@@ -309,6 +349,18 @@ class Classification(unittest.TestCase):
         self.data["holidays"] = ["2026-06-15"]
         self.assertNotIn("오늘 리뷰 요청", self.brief())
         self.assertIn("리뷰 대기 1영업일 미만", self.brief())
+
+    def test_due_dates_are_checked_before_filtering_even_for_resolved_decisions(self):
+        self.tickets[2]["state"] = "done"
+        self.tickets[-1]["decision"] = {"state": "resolved"}
+        for obj in (self.tickets[2], self.tickets[-1], self.tickets[-1]["decision"]):
+            for bad in ("2026-02-30", "", False, 0, "2026-06-15T00:00:00Z"):
+                with self.subTest(value=bad), patch.dict(obj, due=bad):
+                    with self.assertRaisesRegex(run.Incomplete, "Jira 기한"):
+                        self.brief()
+            for good in (None, "2026-12-31"):
+                with patch.dict(obj, due=good):
+                    self.assertIn("조회 완료", self.brief())
 
     def test_missing_ticket_history_is_not_an_all_clear(self):
         self.jira.update(tickets=[self.tickets[0]], total=1)

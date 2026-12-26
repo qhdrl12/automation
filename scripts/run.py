@@ -82,6 +82,15 @@ def source(data, key, name, collection, identifier):
     return part, unique, stamp
 
 
+def parse_due(value):
+    if value is None:
+        return None
+    try:
+        return date.fromisoformat(value)
+    except (TypeError, ValueError):
+        raise Incomplete("Jira 기한 날짜 오류") from None
+
+
 def read_jira(data):
     part, tickets, stamp = source(data, "jira", "Jira", "tickets", "id")
     team = part.get("team")
@@ -99,16 +108,22 @@ def read_jira(data):
     )
     match = all if team["match"] == "all" else any
     selected = {}
+    outside_states = {}
     for number, ticket in tickets.items():
         for field in ("components", "labels"):
             require(
                 isinstance(ticket.get(field), list) and all(map(valid_text, ticket[field])),
                 "Jira 팀 분류 오류",
             )
-        matches = (team["component"] in ticket["components"], team["label"] in ticket["labels"])
-        if not match(matches):
-            continue
         require(ticket.get("state") in TICKET_STATES, "Jira 상태 미확인")
+        due = parse_due(ticket.get("due"))
+        decision = ticket.get("decision")
+        if decision is not None:
+            require(
+                isinstance(decision, dict) and decision.get("state") in ("pending", "resolved"),
+                "Jira 결정 상태 미확인",
+            )
+            decision = {**decision, "due": parse_due(decision.get("due"))}
         require(
             "sprint" in ticket and (ticket["sprint"] is None or valid_id(ticket["sprint"])),
             "Jira 스프린트 정보 오류",
@@ -122,14 +137,12 @@ def read_jira(data):
             isinstance(refs, list) and all(map(valid_id, refs)) and number not in refs,
             "Jira 선행 관계 오류",
         )
-        decision = ticket.get("decision")
-        if decision is not None:
-            require(
-                isinstance(decision, dict) and decision.get("state") in ("pending", "resolved"),
-                "Jira 결정 상태 미확인",
-            )
-        selected[number] = ticket
-    return part, selected, stamp
+        matches = (team["component"] in ticket["components"], team["label"] in ticket["labels"])
+        if match(matches):
+            selected[number] = {**ticket, "due": due, "decision": decision}
+        else:
+            outside_states[number] = ticket["state"]
+    return part, selected, outside_states, stamp
 
 
 def read_github(data):
@@ -151,7 +164,7 @@ def workdays(start, today, holidays):
     return weeks * 5 + extra - sum(start < d <= today and d.weekday() < 5 for d in holidays)
 
 
-def summarize(ticket, tickets, pulls, dependents, today, holidays):
+def summarize(ticket, tickets, outside_states, pulls, dependents, today, holidays):
     state = ticket["state"]
     done = state == "done"
     details = []
@@ -159,7 +172,7 @@ def summarize(ticket, tickets, pulls, dependents, today, holidays):
     actions = []
     decision = ticket.get("decision") or {}
     if not done and decision.get("state") == "pending":
-        deadline = date.fromisoformat(decision["due"]) if decision.get("due") else None
+        deadline = decision["due"]
         details.append(f"결정 대기 · {deadline}까지" if deadline else "결정 대기 · 기한 미확인")
         question = "결정할 내용과 선택지 확인 필요"
         if decision.get("kind") == "review_first":
@@ -171,14 +184,19 @@ def summarize(ticket, tickets, pulls, dependents, today, holidays):
         if blocked:
             details.append("차단 상태")
         for ref in sorted(set(ticket.get("blocked_by", []))):
-            if ref not in tickets:
+            if ref in outside_states:
+                if outside_states[ref] != "done":
+                    details.append("차단 · 팀 밖 선행 업무 미완료")
+                    blocked = True
+            elif ref not in tickets:
                 details.append("선행 관계 미확인")
             elif tickets[ref]["state"] != "done":
                 details.append(f"차단 · 선행 티켓 {ref} 미완료")
                 blocked = True
         if blocked:
             actions.append((1, today, "차단 사유와 해소 일정을 확인하세요."))
-        if ticket.get("due") and (due := date.fromisoformat(ticket["due"])) < today:
+        due = ticket["due"]
+        if due is not None and due < today:
             details.append(f"지연 · 기한 {due}")
             actions.append(
                 (
@@ -233,13 +251,14 @@ def summarize(ticket, tickets, pulls, dependents, today, holidays):
 
 def render(data):
     require(isinstance(data, dict), "가상 자료 형식 오류")
-    jira, tickets, stamp = read_jira(data)
+    jira, tickets, outside_states, stamp = read_jira(data)
     github, linked, github_stamp = read_github(data)
     require(stamp == github_stamp, "두 출처의 기준 시각 불일치")
     holidays = {date.fromisoformat(day) for day in data.get("holidays", [])}
     groups = {"현재 스프린트": [], "운영": [], "분류 확인 필요": []}
     actions = []
     dependents = defaultdict(list)
+    skipped = {}
     for number, ticket in sorted(tickets.items()):
         if ticket["state"] != "done":
             for ref in set(ticket.get("blocked_by", [])):
@@ -247,31 +266,33 @@ def render(data):
     for number, ticket in sorted(tickets.items()):
         active = jira["active_sprint"] is not None and ticket["sprint"] == jira["active_sprint"]
         operations = ticket.get("operations")
+        pulls = linked.get(number, [])
         if operations is False and not active:
+            skipped[number] = "스프린트·운영 범위 밖"
             continue
-        if ticket["state"] == "done" and not any(
-            pr["state"] in ("open", "draft") for pr in linked[number]
-        ):
+        if ticket["state"] == "done" and not any(pr["state"] in ("open", "draft") for pr in pulls):
+            skipped[number] = "완료된 업무"
             continue
         group = {True: "운영", False: "현재 스프린트", None: "분류 확인 필요"}[operations]
         both = " (스프린트 포함)" if active and operations else ""
         title = f"티켓 {number} {TOPICS.get(ticket.get('topic'), '주제 미확인')}"
         action, evidence = summarize(
-            ticket, tickets, linked[number], dependents[number], stamp.date(), holidays
+            ticket, tickets, outside_states, pulls, dependents[number], stamp.date(), holidays
         )
         if action:
             priority, when, message = action
             actions.append((priority, when, number, f"{title} — {message}"))
         groups[group].append(f"  {title}{both}  |  {evidence}")
-    known = {t["id"] for t in jira["tickets"]}
     for ref, pulls in linked.items():
-        if ref not in known:
-            groups["분류 확인 필요"].extend(f"  PR #{pr['number']} 연결 미확인" for pr in pulls)
+        if ref in skipped:
+            group, reason = "진행 범위 밖 연결", skipped[ref]
+        elif ref in outside_states:
+            group, reason = "팀 범위 밖 연결", "팀 조건 밖"
         elif ref not in tickets:
-            # 다른 팀의 티켓 정보와 검토 요청은 브리핑에 가져오지 않는다.
-            groups.setdefault("팀 범위 밖 연결", []).extend(
-                f"  PR #{pr['number']} 팀 조건 밖" for pr in pulls
-            )
+            group, reason = "분류 확인 필요", "연결 미확인"
+        else:
+            continue  # 이미 팀 업무의 상세 근거로 표시했다.
+        groups.setdefault(group, []).extend(f"  PR #{pr['number']} {reason}" for pr in pulls)
     lines = [
         f"아침 브리핑  ·  {stamp:%Y-%m-%d %H:%M} KST  ·  가상 자료 / 읽기 전용",
         f"조회 완료  Jira {jira['total']}건 · GitHub PR {github['total']}건 · 팀 조건 일치 {len(tickets)}건",
