@@ -140,6 +140,31 @@ class PacketTests(unittest.TestCase):
         self.assertIn("해당 없음 3건", output)
         self.assertIn("검토 미완료", output)
 
+    def test_probe_and_finding_text_are_checked_after_line_formatting(self):
+        directory = self.results()
+        file = directory / "tests.json"
+        original = file.read_text()
+        for section, key in (("probes", "observed"), ("findings", "effect")):
+            with self.subTest(section=section):
+                report = json.loads(original)
+                report[section][0][key] = "Bearer" + "\n" + "x" * 12
+                file.write_text(json.dumps(report))
+                with self.assertRaisesRegex(self.review.Stop, "민감 정보"):
+                    self.draft(directory)
+
+    def test_significant_spaces_preserved_in_evidence_and_deduplication(self):
+        directory = self.results()
+        for index, role in enumerate(self.review.ROLES):
+            file = directory / (role + ".json")
+            report = json.loads(file.read_text())
+            sample = "A  B" if index == 0 else "A B"
+            report["probes"][0]["case"] = sample
+            report["findings"][0]["scenario"] = sample
+            file.write_text(json.dumps(report))
+        text = self.draft(directory)
+        self.assertIn("후보 2건", text)
+        self.assertIn("A  B →", text)
+
     def test_deleted_and_added_lines_but_not_context_are_valid_targets(self):
         hunk = self.review.changes("demo.py", "same\nold\nend\n", "same\nnew\nend\n")
         self.assertEqual(hunk["targets"], ["L2", "R2"])

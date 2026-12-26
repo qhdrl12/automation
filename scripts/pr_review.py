@@ -311,7 +311,10 @@ def safe_text(text):
         isinstance(text, str) and 0 < len(text.strip()) <= 3000 and not SENSITIVE.search(text),
         "응답 내용 또는 민감 정보 확인 필요",
     )
-    return " ".join(text.split())
+    # Keep significant spaces in examples; line formatting can also join sensitive fragments.
+    rendered = re.sub(r"\s", " ", text.strip())
+    check(not SENSITIVE.search(rendered), "출력 형식 변환 후 민감 정보 확인 필요")
+    return rendered
 
 
 def checked_location(item, locations):
