@@ -78,7 +78,9 @@ PROBES = {
 }
 PROBE_LABELS = {"checked": "확인", "unknown": "미확인", "na": "해당 없음"}
 SENSITIVE = re.compile(
-    r"(?i)(?P<key>-----BEGIN [^-\n]*PRIVATE KEY|(?:gh[pousr]_|github_pat_|sk-)[\w-]{16,}"
+    r"(?i)(?P<key>-----BEGIN [^-\n]*PRIVATE KEY|(?:gh[pousr]_|github_pat_"
+    # Skip words such as task- or risk-, but keep keys right after an escaped line break or tab.
+    r"|(?:(?<![a-z0-9])|(?<=\\[nrt]))sk-)[\w-]{16,}"
     r"|\b(?:AKIA|ASIA)[A-Z0-9]{16}\b)"
     r"|(?P<auth>\b(?:Bearer|Basic)[ \t]+[A-Za-z0-9._~+/=-]{8,})"
     # Start at the delimiter or token boundary. Never rescan every suffix of a long word.
@@ -248,7 +250,9 @@ def snapshot(root, base, revision):
             label = "빈 파일 추가" if status == "A" else "빈 파일 삭제"
             files.append({"path": path, "lines": [f"[{label}]"], "targets": []})
         else:
-            files.append(changes(path, *texts))
+            item = changes(path, *texts)
+            label = {"A": "파일 추가", "M": "파일 수정", "D": "파일 삭제"}[status]
+            files.append({**item, "lines": [f"[{label}]", *item["lines"]]})
     return files
 
 

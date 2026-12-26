@@ -182,6 +182,19 @@ class IndependentReview(unittest.TestCase):
         self.write("verify", data)
         self.assertTrue(self.final()["incomplete"])
 
+    def test_all_observations_not_applicable_is_incomplete(self):
+        self.create()
+        self.decision()
+        data = review.read_json(self.dir, "verify")
+        for row in data["observations"]:
+            row["status"] = "na"
+        self.write("verify", data)
+        self.assertTrue(self.final()["incomplete"])
+        self.assertIn("검토 미완료", review.draft(self.dir, self.dir))
+        data["observations"][0]["status"] = "expected"
+        self.write("verify", data)
+        self.assertFalse(self.final()["incomplete"])
+
     def test_missing_proof_unknown_verdict_or_wrong_run_stops(self):
         self.create()
         for field, value in (

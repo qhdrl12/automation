@@ -427,6 +427,29 @@ class PacketTests(unittest.TestCase):
                 with self.assertRaises(self.review.Stop):
                     self.packet()
 
+    def test_key_prefix_inside_an_ordinary_word_is_not_a_secret(self):
+        for name in ("task-management-dashboard.py", "risk-assessment-framework.md"):
+            with self.subTest(name=name):
+                self.latest = self.commit(name, f"See {name}\n")
+                self.assertIn(name, [item["path"] for item in self.packet()["files"]])
+        key = "sk" + "-" + "z" * 24
+        for body in (key, f'"{key}"', f"KEY_{key}", f"x={key}", f"a\\n{key}", f"a\\t{key}"):
+            with self.subTest(body=body):
+                self.assertTrue(self.review.SENSITIVE.search(body))
+
+    def test_deleting_a_file_differs_from_emptying_it(self):
+        self.base = self.latest
+        emptied = self.latest = self.commit("a.py", "")
+        first = self.packet()
+        self.git("rm", "-q", "a.py")
+        self.git("commit", "-qm", "delete source")
+        self.latest = self.git("rev-parse", "HEAD")
+        second = self.packet()
+        self.assertNotEqual(emptied, self.latest)
+        self.assertEqual(first["files"][0]["targets"], second["files"][0]["targets"])
+        self.assertIn("[파일 수정]", self.review.prompt(first, "flow", "trial"))
+        self.assertIn("[파일 삭제]", self.review.prompt(second, "flow", "trial"))
+
     def test_only_projected_read_calls(self):
         with patch.object(
             self.review,
