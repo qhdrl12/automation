@@ -244,7 +244,7 @@ def snapshot(root, base, revision):
     return files
 
 
-def prepare(root, repo, pr, revision=None):
+def prepare(root, repo, pr, revision=None, *, require_latest=False):
     check(
         revision is None or (isinstance(revision, str) and SHA.fullmatch(revision)),
         "전체 커밋 ID가 필요합니다.",
@@ -252,6 +252,10 @@ def prepare(root, repo, pr, revision=None):
     base, head, members = remote(repo, pr)
     if revision is None:
         revision = head
+    check(
+        not require_latest or revision == head,
+        "검토 대상이 현재 최신 커밋과 다릅니다. 과거 버전 재현에만 --historical을 사용하세요.",
+    )
     check(revision in members, "이 PR에 속하지 않는 커밋입니다.")
     return {
         "repo": repo,
@@ -401,11 +405,7 @@ def draft(root, directory, historical=False):
         "검토 식별자 오류",
     )
     repo, pr, revision = (manifest[k] for k in ("repo", "pr", "revision"))
-    verified = prepare(root, repo, pr, revision if historical else None)
-    check(
-        verified["revision"] == revision,
-        "검토 대상이 현재 최신 커밋과 다릅니다. 과거 버전 재현에만 --historical을 사용하세요.",
-    )
+    verified = prepare(root, repo, pr, revision, require_latest=not historical)
     check(verified == manifest, "기준 커밋 또는 검토 자료가 달라졌습니다.")
     locations = {f["path"]: set(f["targets"]) for f in verified["files"]}
     severity = ("높음", "중간", "낮음")
@@ -436,13 +436,14 @@ def draft(root, directory, historical=False):
     empty_files = [
         f"{item['path']} {item['lines'][0]}" for item in verified["files"] if not item["targets"]
     ]
+    incomplete = bool(empty_files) or "unknown" in statuses or "checked" not in statuses
     coverage = " · ".join(f"{label} {statuses.count(key)}건" for key, label in PROBE_LABELS.items())
     lines = [
         f"로컬 리뷰 초안 · {mode} · 게시 안 함",
         f"{repo} #{pr} · {revision}",
         f"대상 파일 {len(locations)}개 · 관점 {len(ROLES)}개 · 정적 검토 후보 {len(entries)}건",
-        ("검토 미완료 · " if "unknown" in statuses or "checked" not in statuses else "") + coverage,
-        *empty_files,
+        ("검토 미완료 · " if incomplete else "") + coverage,
+        *(f"수동 확인 · {item}" for item in empty_files),
         "",
         *summaries,
         "",

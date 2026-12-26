@@ -96,6 +96,12 @@ class PacketTests(unittest.TestCase):
         with self.assertRaisesRegex(self.review.Stop, "--historical"):
             self.draft(directory)
 
+    def test_latest_mismatch_stops_before_reading_a_new_unavailable_snapshot(self):
+        directory = self.results(self.head)
+        with patch.object(self.review, "snapshot", side_effect=AssertionError("unexpected read")):
+            with self.assertRaisesRegex(self.review.Stop, "--historical"):
+                self.draft(directory)
+
     def test_empty_files_have_visible_metadata_but_no_line_anchors(self):
         self.latest = self.commit("marker", "")
         added = self.packet()["files"]
@@ -129,6 +135,15 @@ class PacketTests(unittest.TestCase):
         path.write_text(json.dumps(data))
         with self.assertRaises(self.review.Stop):
             self.draft(directory)
+
+    def test_empty_metadata_change_mixed_with_text_still_requires_manual_review(self):
+        self.latest = self.commit("py.typed", "")
+        directory = self.results()
+        output = self.draft(directory)
+        self.assertIn("검토 미완료", output)
+        self.assertIn("py.typed [빈 파일 추가]", output)
+        self.assertIn("수동 확인", output)
+        self.assertIn("a.py R1", output)
 
     def test_environment_coverage_is_required_even_when_the_language_changes(self):
         self.latest = self.commit("sample.rs", "fn example() {}\n")
