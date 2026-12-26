@@ -67,6 +67,6 @@ python3 -IB scripts/pr_evaluate.py judge .review-local/trial --references refere
 python3 -IB scripts/pr_evaluate.py score .review-local/trial --references references.local.json
 ```
 
-`results.json`의 `a`와 `b`는 대상 코드의 두 시점입니다. 각 시점의 `before`는 기존 후보, `after`는 근거가 확인된 묶음의 대표 후보 기준입니다. 같은 기준은 회차당 최대 1회 적중합니다. `possible`은 보류 후보, `extra_hits`는 검증 중 추가로 발견한 후보에 대응한 기준입니다. 최초 탐지율에 합산하지 않습니다.
+도구가 `results.json`과 회차별 초안 링크가 있는 `summary.md`를 만듭니다. `a`와 `b`는 대상 코드의 두 시점입니다. 각 시점의 `before`는 기존 후보, `after`는 근거가 확인된 묶음의 대표 후보 기준입니다. 같은 기준은 회차당 최대 1회 적중합니다. `possible`은 보류 후보, `extra_hits`는 검증 중 추가로 발견한 후보에 대응한 기준입니다. 최초 탐지율에 합산하지 않습니다.
 
-`raw`는 원본 수, `unique`는 완전히 같은 지적을 정리한 수, `grouped`는 원인별 묶음 수입니다. `supported`, `uncertain`, `rejected`, `additional`을 따로 보고, `incomplete`인 행은 미확인으로 남깁니다. 반증이나 기준 미일치가 곧 오탐을 뜻하지는 않습니다. 읽을 항목 감소가 실제 시간 절감인지도 따로 측정해야 합니다.
+`raw`는 원본 수, `unique`는 완전히 같은 지적을 정리한 수, `grouped`는 원인별 묶음 수입니다. 사람의 확인 대상은 `supported`, `uncertain`, `additional`을 합산합니다. `rejected`는 근거와 함께 따로 남깁니다. `incomplete` 회차는 미확인으로 표시하고 요약 지표에서 제외합니다. 두 버전이 모두 완료된 횟수는 `paired_complete`에서 확인합니다. 반증이나 기준 미일치가 곧 오탐을 뜻하지는 않습니다. 읽을 항목 감소가 실제 시간 절감인지도 따로 측정해야 합니다.

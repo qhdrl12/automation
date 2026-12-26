@@ -108,6 +108,10 @@ class PairedEvaluation(unittest.TestCase):
         self.assertEqual(report["b"]["after"], [0, 0, 0])
         self.assertEqual(report["a"]["raw"], [3, 3, 3])
         self.assertEqual(report["comparisons"], 3)
+        markdown = self.app.markdown({"demo": report})
+        self.assertIn("3/3", markdown)
+        self.assertIn("0/3", markdown)
+        self.assertIn("runs/demo/b/1/draft.txt", markdown)
 
     def test_refuse_incomplete_or_swapped_rounds(self):
         steps = self.start()
@@ -153,6 +157,7 @@ class PairedEvaluation(unittest.TestCase):
         report = self.app.score(self.path, {"demo": []})["demo"]
         self.assertIsNone(report["a"]["before"])
         self.assertEqual(report["references"], 0)
+        self.assertIn("기준 없음", self.app.markdown({"demo": report}))
 
     def test_other_experiment_inputs_cannot_replace_a_complete_round(self):
         steps = self.start()
@@ -201,3 +206,25 @@ class PairedEvaluation(unittest.TestCase):
         self.assertEqual(result["a"]["after"], [None, 1, 1])
         self.assertEqual(result["a"]["valid"], 2)
         self.assertEqual(result["paired_complete"], 2)
+        self.assertIn("미완료", self.app.markdown({"demo": result}))
+
+    def test_summary_counts_uncertain_once_and_keeps_extras_separate(self):
+        record = dict(
+            before=["x", "y"],
+            after=["y"],
+            possible=["x", "y"],
+            raw=6,
+            unique=5,
+            grouped=4,
+            supported=2,
+            uncertain=1,
+            rejected=1,
+            additional=2,
+            incomplete=False,
+        )
+        stats = self.app.totals([record, dict(record, incomplete=True)], 3)
+        self.assertEqual(stats["review"], 5)
+        self.assertEqual(stats["retained"], 2)
+        self.assertEqual(stats["denominator"], 3)
+        self.assertEqual(stats["unique"], 5)
+        self.assertEqual(stats["valid"], 1)

@@ -315,6 +315,61 @@ def score(root, gold):
     return output
 
 
+def totals(trials, references):
+    complete = [row for row in trials if not row["incomplete"]]
+    sums = {
+        k: sum(row[k] for row in complete)
+        for k in ("raw", "unique", "grouped", "supported", "uncertain", "rejected", "additional")
+    }
+    return dict(
+        **sums,
+        valid=len(complete),
+        denominator=len(complete) * references,
+        before=sum(len(row["before"]) for row in complete),
+        after=sum(len(row["after"]) for row in complete),
+        retained=sum(len(set(row["after"]) | set(row["possible"])) for row in complete),
+        review=sums["supported"] + sums["uncertain"] + sums["additional"],
+    )
+
+
+def markdown(results):
+    lines = [
+        "# 독립 리뷰 평가 · 로컬 전용",
+        "",
+        "같은 후보를 검증 전후로 비교했습니다. 수정본 적중은 동일 지적의 재등장 여부를 확인할 자료입니다.",
+        "점수는 완료 회차의 기준별 적중 횟수입니다. 근거 확인과 보류가 겹치면 한 번만 셉니다.",
+        "확인 대상은 근거 확인, 보류, 추가 확인의 합입니다. 실제 시간이나 오탐률과 다릅니다.",
+    ]
+    for name, result in results.items():
+        lines += [
+            "",
+            f"## {name} · 두 버전 모두 완료 {result['paired_complete']}/{result['comparisons']}회",
+            "",
+            "| 대상 | 완료 | 검증 전 | 근거 확인 | 보류 포함 | 검증 전 후보 | 원인 묶음 | 확인 대상 |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|",
+        ]
+        links = []
+        for side, label in (("a", "최초"), ("b", "수정")):
+            runs = result[side]["trials"]
+            stats = totals(runs, result["references"])
+            den = stats["denominator"]
+            blank = "미완료" if result["references"] else "기준 없음"
+            scores = [
+                f"{stats[k]}/{den}" if den else blank for k in ("before", "after", "retained")
+            ]
+            counts = [
+                str(stats[k]) if stats["valid"] else "미완료"
+                for k in ("unique", "grouped", "review")
+            ]
+            values = [label, f"{stats['valid']}/{len(runs)}", *scores, *counts]
+            lines.append("| " + " | ".join(values) + " |")
+            for n, row in enumerate(runs, 1):
+                note = " · 미완료" if row["incomplete"] else ""
+                links.append(f"[{label} {n}회{note}](runs/{name}/{side}/{n}/draft.txt)")
+        lines.extend(["", " · ".join(links)])
+    return "\n".join(lines) + "\n"
+
+
 def main():
     parser = argparse.ArgumentParser(description="로컬 PR 반복 평가")
     commands = parser.add_subparsers(dest="action", required=True)
@@ -341,6 +396,7 @@ def main():
             else:
                 result = score(root, refs)
                 record(root / "results.json", result)
+                write_once(root / "summary.md", markdown(result))
                 print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
     except KeyboardInterrupt:
