@@ -452,7 +452,7 @@ class PacketTests(unittest.TestCase):
         with patch.object(
             self.review, "remote", return_value=(self.base, self.latest, [self.head, self.latest])
         ):
-            return self.review.draft(self.repo, directory, historical)
+            return self.review.baseline(self.repo, directory, historical)
 
     def test_draft_consolidates_identical_reports_and_never_posts(self):
         directory = self.results()
