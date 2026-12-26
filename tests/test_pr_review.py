@@ -86,6 +86,60 @@ class PacketTests(unittest.TestCase):
         with self.assertRaises(self.review.Stop):
             self.packet(self.base)
 
+    def test_each_perspective_has_its_own_inspection_contract(self):
+        bundle = self.packet()
+        prompts = [self.review.prompt(bundle, role, "trial") for role in self.review.ROLES]
+        self.assertTrue(all('"probes"' in prompt for prompt in prompts))
+        for word in ("보존", "참조", "검증 순서"):
+            self.assertEqual(sum(word in prompt for prompt in prompts), 1)
+
+    def test_unrelated_subjects_use_the_same_review_rules(self):
+        original = self.packet()
+        self.latest = self.commit("different.txt", "arbitrary public text\n")
+        another = self.packet()
+        for role in self.review.ROLES:
+            first = self.review.prompt(original, role, "trial")
+            second = self.review.prompt(another, role, "trial")
+            self.assertEqual(first.split("--- 검토 자료")[0], second.split("--- 검토 자료")[0])
+            self.assertNotIn("arbitrary public text", first)
+            self.assertIn("arbitrary public text", second)
+
+    def test_incomplete_or_unsupported_probe_cannot_pass_as_reviewed(self):
+        directory = self.results()
+        file = directory / "flow.json"
+        original = json.loads(file.read_text())
+        self.assertIn("probes", original)
+        for change in (
+            lambda p: p.pop(0),
+            lambda p: p.append(p[0]),
+            lambda p: p[0].update(line="R404"),
+            lambda p: p[0].update(path="wrong.py"),
+            lambda p: p[0].update(case=""),
+            lambda p: p[0].update(observed=""),
+            lambda p: p[0].update(status="invalid"),
+            lambda p: p[0].update(check="nonexistent"),
+        ):
+            report = json.loads(json.dumps(original))
+            change(report["probes"])
+            file.write_text(json.dumps(report))
+            with self.subTest(mutation=change), self.assertRaises(self.review.Stop):
+                self.draft(directory)
+
+    def test_partial_coverage_is_explicit_even_when_no_findings(self):
+        directory = self.results()
+        for role in self.review.ROLES:
+            file = directory / (role + ".json")
+            report = json.loads(file.read_text())
+            self.assertIn("probes", report)
+            report["findings"] = []
+            report["probes"][0]["status"] = "unknown"
+            report["probes"][1]["status"] = "na"
+            file.write_text(json.dumps(report))
+        output = self.draft(directory)
+        self.assertIn("미확인 3건", output)
+        self.assertIn("해당 없음 3건", output)
+        self.assertIn("검토 미완료", output)
+
     def test_deleted_and_added_lines_but_not_context_are_valid_targets(self):
         hunk = self.review.changes("demo.py", "same\nold\nend\n", "same\nnew\nend\n")
         self.assertEqual(hunk["targets"], ["L2", "R2"])
@@ -215,7 +269,23 @@ class PacketTests(unittest.TestCase):
         ids = json.loads((directory / "manifest.json").read_text())["request_ids"]
         for role in self.review.ROLES:
             self.assertIn(ids[role], (directory / (role + ".txt")).read_text())
-            obj = {"request_id": ids[role], "summary": "검토 결과", "findings": [issue]}
+            probes = [
+                dict(
+                    check=key,
+                    status="checked",
+                    path="a.py",
+                    line="R1",
+                    case="최소 조건",
+                    observed="관찰 결과",
+                )
+                for key in self.review.PROBES[role]
+            ]
+            obj = {
+                "request_id": ids[role],
+                "summary": "검토 결과",
+                "probes": probes,
+                "findings": [issue],
+            }
             (directory / (role + ".json")).write_text(json.dumps(obj))
         return directory
 
