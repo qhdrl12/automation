@@ -1,0 +1,24 @@
+name: Validate briefing
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  briefing:
+    name: Offline sample and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run regression tests
+        run: python3 -B -m unittest discover -s tests -v
+      - name: Check the default fixture without credentials or tools
+        run: env -i LANG=C.UTF-8 PATH=/nonexistent "$(command -v python3)" -IB scripts/run.py > /dev/null
