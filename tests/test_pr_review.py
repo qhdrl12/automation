@@ -86,6 +86,58 @@ class PacketTests(unittest.TestCase):
         with self.assertRaises(self.review.Stop):
             self.packet(self.base)
 
+    def test_context_uses_only_selected_commit_and_cannot_be_a_finding_anchor(self):
+        code = "def helper(value):\n    return value * 7\n" + "\n" * 14
+        self.base = self.commit("a.py", code + "def render(x):\n    return x\n")
+        self.latest = self.commit("a.py", code + "def render(x):\n    return helper(x)\n")
+        (self.repo / "a.py").write_text("raise Exception('working tree')")
+        packet = self.packet()
+        self.assertIn("context", packet)
+        support = json.dumps(packet["context"])
+        self.assertIn("value * 7", support)
+        self.assertNotIn("working tree", support)
+        self.assertNotIn("value * 7", self.review.prompt(packet, "flow", "trial"))
+        self.assertNotIn("R2", packet["files"][0]["targets"])
+        self.assertEqual(self.packet(), packet)
+
+    def test_context_includes_an_imported_helper_but_not_unrelated_files(self):
+        self.commit("other.py", "def double(x):\n    return 'wrong module'\n")
+        self.base = self.commit("helpers.py", "def double(x):\n    return x + x\n")
+        self.latest = self.commit("a.py", "from helpers import double\nprint(double(8))\n")
+        packet = self.packet()
+        self.assertIn("context", packet)
+        support = json.dumps(packet["context"])
+        self.assertIn("x + x", support)
+        self.assertNotIn("wrong module", support)
+        self.assertLessEqual(len(support.encode()), 45_000)
+
+    def test_sensitive_or_symbolic_dependency_is_not_included(self):
+        body = "def double(x):\n    return x\n" + "TOKEN" + " = 'do-not-print'\n"
+        self.base = self.commit("helpers.py", body)
+        self.latest = self.commit("a.py", "from helpers import double\nprint(double(8))\n")
+        packet = self.packet()
+        self.assertIn("context", packet)
+        self.assertNotIn("do-not-print", json.dumps(packet))
+        self.assertTrue(packet["context"]["gaps"])
+
+    def test_long_caller_leaves_room_for_other_definitions_and_retains_call_site(self):
+        source = (
+            "def caller():\n"
+            + "    x = 1\n" * 300
+            + "    return act()\n"
+            + "def utility():\n    return 'secondary'\n"
+            + "\n" * 30
+            + "def act():\n    return "
+        )
+        self.base = self.commit("a.py", source + "42\n")
+        self.latest = self.commit("a.py", source + "utility()\n")
+        context = self.packet()["context"]
+        self.assertTrue(context["gaps"])
+        content = json.dumps(context)
+        self.assertIn("secondary", content)
+        self.assertIn("return act()", content)
+        self.assertNotIn("336 ", content)
+
     def test_empty_revision_is_not_an_implicit_latest_request(self):
         with self.assertRaisesRegex(self.review.Stop, "커밋"):
             self.packet("")

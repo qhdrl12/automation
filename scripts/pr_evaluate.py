@@ -15,16 +15,7 @@ else:
     import pr_review as r
 
 
-def write_once(path, text):
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    if path.exists():
-        r.check(
-            not path.is_symlink() and path.read_text(encoding="utf-8") == text,
-            "기존 자료와 다릅니다. 별도 실행 폴더를 사용하세요.",
-        )
-        return
-    with path.open("x", encoding="utf-8") as f:
-        f.write(text)
+write_once = r.write_once
 
 
 def record(path, data):
@@ -125,10 +116,6 @@ def checked_runs(root):
     for name, side, _n, d, snapshot in trials(root):
         data = r.collect(d, snapshot)
         result = r.validated(d, data)
-        result["incomplete"] = any(not f["targets"] for f in snapshot["files"]) or (
-            any(status == "unknown" for status, _ in data["probes"])
-            or all(status == "na" for status, _ in data["probes"])
-        )
         result["input_digest"] = data["digest"]
         result["output_digest"] = r.fingerprint(r.read_json(d, "verify"))
         cases.setdefault(name, {"a": [], "b": []})[side].append(result)
@@ -212,8 +199,10 @@ def queue_scoring(root, gold):
             if target.exists()
             else secrets.token_hex(12)
         )
+        task = judge_task(req, gold[name], items)
+        r.artifact_bytes(task)
         record(target, dict(request_id=req, digest=r.fingerprint([gold[name], pair])))
-        write_once(folder / "judge.txt", judge_task(req, gold[name], items))
+        write_once(folder / "judge.txt", task)
 
 
 def matches_for(root, gold, name, pair):
@@ -262,6 +251,7 @@ def measure(run, index, truth):
         elif group["verdict"] == "uncertain":
             uncertain.add(anchor)
     additions = {identify(c) for c in run["additional"]}
+    promoted = {x["ref"] for x in run["observations"] if x["status"] == "additional"}
 
     def hits(ids):
         return sorted(k for k, v in truth.items() if ids & v)
@@ -279,6 +269,12 @@ def measure(run, index, truth):
         "after": hits(confirmed),
         "possible": hits(uncertain),
         "extra_hits": hits(additions),
+        "with_extra": hits(confirmed | additions),
+        "promoted": len(promoted),
+        "resolved": sum(
+            x["original"] == "unknown" and not x["unresolved"] for x in run["observations"]
+        ),
+        "unresolved": sum(x["unresolved"] for x in run["observations"]),
     }
 
 
@@ -301,7 +297,7 @@ def score(root, gold):
                 "raw": [row["raw"] for row in rows],
                 "valid": sum(not row["incomplete"] for row in rows),
             }
-            for key in ("before", "after"):
+            for key in ("before", "after", "with_extra"):
                 summary[side][key] = (
                     [None if row["incomplete"] else len(row[key]) for row in rows]
                     if mapping
@@ -328,6 +324,9 @@ def totals(trials, references):
         before=sum(len(row["before"]) for row in complete),
         after=sum(len(row["after"]) for row in complete),
         retained=sum(len(set(row["after"]) | set(row["possible"])) for row in complete),
+        with_extra=sum(len(row.get("with_extra", row["after"])) for row in complete),
+        promoted=sum(row.get("promoted", 0) for row in complete),
+        resolved=sum(row.get("resolved", 0) for row in complete),
         review=sums["supported"] + sums["uncertain"] + sums["additional"],
     )
 
@@ -339,14 +338,15 @@ def markdown(results):
         "같은 후보를 검증 전후로 비교했습니다. 수정본 적중은 동일 지적의 재등장 여부를 확인할 자료입니다.",
         "점수는 완료 회차의 기준별 적중 횟수입니다. 근거 확인과 보류가 겹치면 한 번만 셉니다.",
         "확인 대상은 근거 확인, 보류, 추가 확인의 합입니다. 실제 시간이나 오탐률과 다릅니다.",
+        "추가 포함은 근거 확인과 검증자가 별도로 발견한 기준 지적의 합집합입니다. 관찰 승격은 추가 확인 중 관찰에 연결된 건수입니다.",
     ]
     for name, result in results.items():
         lines += [
             "",
             f"## {name} · 두 버전 모두 완료 {result['paired_complete']}/{result['comparisons']}회",
             "",
-            "| 대상 | 완료 | 검증 전 | 근거 확인 | 보류 포함 | 검증 전 후보 | 원인 묶음 | 확인 대상 |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|",
+            "| 대상 | 완료 | 검증 전 | 근거 확인 | 보류 포함 | 추가 포함 | 검증 전 후보 합계 | 원인 묶음 합계 | 확인 대상 합계 | 관찰 승격 합계 | 미확인 해소 합계 |",
+            "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
         ]
         links = []
         for side, label in (("a", "최초"), ("b", "수정")):
@@ -355,11 +355,12 @@ def markdown(results):
             den = stats["denominator"]
             blank = "미완료" if result["references"] else "기준 없음"
             scores = [
-                f"{stats[k]}/{den}" if den else blank for k in ("before", "after", "retained")
+                f"{stats[k]}/{den}" if den else blank
+                for k in ("before", "after", "retained", "with_extra")
             ]
             counts = [
                 str(stats[k]) if stats["valid"] else "미완료"
-                for k in ("unique", "grouped", "review")
+                for k in ("unique", "grouped", "review", "promoted", "resolved")
             ]
             values = [label, f"{stats['valid']}/{len(runs)}", *scores, *counts]
             lines.append("| " + " | ".join(values) + " |")
@@ -368,6 +369,11 @@ def markdown(results):
                 links.append(f"[{label} {n}회{note}](runs/{name}/{side}/{n}/draft.txt)")
         lines.extend(["", " · ".join(links)])
     return "\n".join(lines) + "\n"
+
+
+def load_references(root, path):
+    frozen(root)
+    return r.parse_object(r.read_local(path.parent, path.name), "비교 기준")
 
 
 def main():
@@ -390,7 +396,7 @@ def main():
         elif args.action == "freeze":
             freeze(root)
         else:
-            refs = json.loads(args.references.read_bytes())
+            refs = load_references(root, args.references)
             if args.action == "judge":
                 queue_scoring(root, refs)
             else:

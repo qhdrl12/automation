@@ -81,7 +81,18 @@ class IndependentReview(unittest.TestCase):
             }
             for indexes in (groups if groups is not None else [[1, 2]])
         ]
-        self.write("verify", dict(request_id=req, clusters=clusters, additional=[]))
+        self.write(
+            "verify",
+            dict(
+                request_id=req,
+                clusters=clusters,
+                additional=[],
+                observations=[
+                    dict(id=i, status="expected", reason="계약에 따른 결과", context=[])
+                    for i in range(1, 8)
+                ],
+            ),
+        )
 
     def final(self):
         return review.verified(self.dir, self.dir)
@@ -106,6 +117,70 @@ class IndependentReview(unittest.TestCase):
                 self.decision(seats)
                 with self.assertRaises(review.Stop):
                     self.final()
+
+    def test_every_observation_requires_a_reason_and_a_valid_link(self):
+        prompt = self.create()
+        self.assertIn("observations", prompt)
+        for change in (
+            lambda rows: rows.pop(),
+            lambda rows: rows[0].update(id=2),
+            lambda rows: rows[0].update(reason=""),
+            lambda rows: rows[0].update(status="additional", ref=1),
+            lambda rows: rows[0].update(status="candidate", ref=42),
+            lambda rows: rows[0].update(context=[777]),
+        ):
+            self.decision()
+            data = review.read_json(self.dir, "verify")
+            change(data["observations"])
+            self.write("verify", data)
+            with self.assertRaises(review.Stop):
+                self.final()
+
+    def test_observation_promoted_to_addition_is_separate(self):
+        self.create()
+        self.decision()
+        data = review.read_json(self.dir, "verify")
+        data["additional"] = [
+            dict(
+                path="sample.py",
+                line="R2",
+                title="효과 누락",
+                scenario="동시 조건",
+                effect="출력 없음",
+                fix="효과 분리",
+                test="조건 대조",
+                evidence="한 경로만 실행",
+                counter="조건 하나에서는 정상",
+            )
+        ]
+        data["observations"][0].update(status="additional", ref=1, reason="두 번째 효과 누락")
+        self.write("verify", data)
+        result = self.final()
+        self.assertEqual(result["before"], 2)
+        self.assertEqual(result["observations"][0]["status"], "additional")
+        self.assertEqual(len(result["additional"]), 1)
+        self.assertIn("추가 확인", review.draft(self.dir, self.dir))
+
+    def test_recovery_requires_valid_context_citation(self):
+        self.snapshot["context"] = {
+            "snippets": [dict(id=1, path="h.py", kind="정의", lines=["5 return 1"])],
+            "gaps": [],
+        }
+        self.write("manifest", dict(**self.snapshot, request_ids=self.ids))
+        report = review.read_json(self.dir, "flow")
+        report["probes"][0]["status"] = "unknown"
+        self.write("flow", report)
+        prompt = self.create()
+        self.assertIn("5 return 1", prompt)
+        self.decision()
+        data = review.read_json(self.dir, "verify")
+        self.assertTrue(self.final()["incomplete"])
+        data["observations"][2]["context"] = [1]
+        self.write("verify", data)
+        self.assertFalse(self.final()["incomplete"])
+        data["observations"][2]["status"] = "unknown"
+        self.write("verify", data)
+        self.assertTrue(self.final()["incomplete"])
 
     def test_missing_proof_unknown_verdict_or_wrong_run_stops(self):
         self.create()

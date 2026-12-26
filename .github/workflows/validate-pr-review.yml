@@ -6,10 +6,12 @@ on:
     paths:
       - ".claude/skills/pr-automation/**"
       - "scripts/pr_review.py"
+      - "scripts/review_context.py"
       - "scripts/pr_evaluate.py"
       - "tests/test_pr_review.py"
       - "tests/test_pr_evaluation.py"
       - "tests/test_review_verification.py"
+      - "tests/test_review_handoffs.py"
       - ".github/workflows/validate-pr-review.yml"
       - "docs/pr-review.md"
       - "docs/review-evaluation.md"
@@ -17,10 +19,12 @@ on:
     branches: [main]
     paths:
       - "scripts/pr_review.py"
+      - "scripts/review_context.py"
       - "scripts/pr_evaluate.py"
       - "tests/test_pr_review.py"
       - "tests/test_pr_evaluation.py"
       - "tests/test_review_verification.py"
+      - "tests/test_review_handoffs.py"
       - ".github/workflows/validate-pr-review.yml"
 
 permissions:

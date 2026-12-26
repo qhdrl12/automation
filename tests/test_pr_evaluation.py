@@ -82,6 +82,10 @@ class PairedEvaluation(unittest.TestCase):
                 d / "verify.json",
                 dict(
                     request_id=ticket,
+                    observations=[
+                        dict(id=i, status="expected", reason="계약 일치", context=[])
+                        for i in range(1, 8)
+                    ],
                     clusters=groups if side == "a" or run == 1 else [],
                     additional=[],
                 ),
@@ -108,6 +112,7 @@ class PairedEvaluation(unittest.TestCase):
         self.assertEqual(report["b"]["after"], [0, 0, 0])
         self.assertEqual(report["a"]["raw"], [3, 3, 3])
         self.assertEqual(report["comparisons"], 3)
+        self.assertIn("관찰", self.app.markdown({"demo": report}))
         markdown = self.app.markdown({"demo": report})
         self.assertIn("3/3", markdown)
         self.assertIn("0/3", markdown)
@@ -188,7 +193,13 @@ class PairedEvaluation(unittest.TestCase):
             self.write(
                 d / "verify.json",
                 dict(
-                    request_id=ticket, clusters=g if side == "a" or run == 1 else [], additional=[]
+                    request_id=ticket,
+                    clusters=g if side == "a" or run == 1 else [],
+                    additional=[],
+                    observations=[
+                        dict(id=i, status="expected", reason="계약 일치", context=[])
+                        for i in range(1, 8)
+                    ],
                 ),
             )
         self.app.freeze(self.path)
@@ -228,3 +239,28 @@ class PairedEvaluation(unittest.TestCase):
         self.assertEqual(stats["denominator"], 3)
         self.assertEqual(stats["unique"], 5)
         self.assertEqual(stats["valid"], 1)
+
+    def test_newly_discovered_issue_has_separate_credit_and_never_doubles_a_hit(self):
+        rows = [
+            dict(path="module", line="R1", title=title, scenario="조건", effect="결과")
+            for title in ("기존", "추가")
+        ]
+        run = {
+            "raw": 1,
+            "before": 1,
+            "candidates": rows[:1],
+            "groups": [dict(members=[1], verdict="supported")],
+            "additional": rows[1:],
+            "incomplete": False,
+            "observations": [
+                dict(status="additional", ref=1, original="checked", unresolved=False),
+                dict(status="additional", ref=1, original="checked", unresolved=False),
+                dict(status="expected", original="unknown", unresolved=False),
+            ],
+        }
+        index = {review.fingerprint(r): i for i, r in enumerate(rows, 1)}
+        result = self.app.measure(run, index, {"one": {1, 2}, "two": {2}})
+        self.assertEqual(result["after"], ["one"])
+        self.assertEqual(result["with_extra"], ["one", "two"])
+        self.assertEqual(result["promoted"], 1)
+        self.assertEqual(result["resolved"], 1)
