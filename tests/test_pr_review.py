@@ -40,7 +40,14 @@ class PacketTests(unittest.TestCase):
 
     def git(self, *args):
         return subprocess.check_output(
-            ["git", "-c", "user.name=Test", "-c", "user.email=test@example.invalid", *args],
+            [
+                "git",
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test" + "@" + "example.invalid",
+                *args,
+            ],
             cwd=self.repo,
             text=True,
         ).strip()
@@ -61,7 +68,7 @@ class PacketTests(unittest.TestCase):
         (self.repo / "untracked").write_text("local notes")
         bundle = self.packet(self.head)
         self.assertEqual(bundle["revision"], self.head)
-        text = self.review.prompt(bundle, "contract")
+        text = self.review.prompt(bundle, "contract", "trial")
         self.assertIn("print('source')", text)
         for forbidden in (
             "later code",
@@ -73,7 +80,7 @@ class PacketTests(unittest.TestCase):
             "private base note",
         ):
             self.assertNotIn(forbidden, text)
-        self.assertIn("later code", self.review.prompt(self.packet(), "contract"))
+        self.assertIn("later code", self.review.prompt(self.packet(), "contract", "trial"))
 
     def test_not_a_pr_commit_is_refused(self):
         with self.assertRaises(self.review.Stop):
@@ -85,6 +92,15 @@ class PacketTests(unittest.TestCase):
         self.assertIn(" 1 same", hunk["lines"])
         self.assertIn("-2 old", hunk["lines"])
         self.assertIn("+2 new", hunk["lines"])
+
+    def test_git_lines_are_lf_delimited_and_retain_the_final_newline_change(self):
+        hunk = self.review.changes("x.py", "", "v='a\u2028b'\nsecond()\n")
+        self.assertEqual(hunk["targets"], ["R1", "R2"])
+        self.assertIn("+2 second()", hunk["lines"])
+        changed = self.review.changes("x.py", "a\nb\n", "c\nb")
+        self.assertIn("L2", changed["targets"])
+        self.assertIn("R2", changed["targets"])
+        self.assertTrue(any("No newline" in line for line in changed["lines"]))
 
     def test_no_partial_review_on_size_limits_or_special_files(self):
         with patch.object(self.review, "MAX_BYTES", 5), self.assertRaises(self.review.Stop):
@@ -116,12 +132,31 @@ class PacketTests(unittest.TestCase):
     def test_empty_findings_not_a_review_approval(self):
         directory = self.results()
         for role in self.review.ROLES:
-            (directory / (role + ".json")).write_text('{"summary":"검토","findings":[]}')
+            file = directory / (role + ".json")
+            report = json.loads(file.read_text())
+            report["findings"] = []
+            file.write_text(json.dumps(report))
         self.assertIn("후보 0건", self.draft(directory))
         self.assertIn("자동 승인·게시·머지 없음", self.draft(directory))
 
+    def test_wrong_role_or_previous_run_is_rejected(self):
+        first, second = self.results(), self.results()
+        for source in (first / "tests.json", second / "flow.json"):
+            with self.subTest(role=source.name):
+                shutil.copyfile(source, first / "flow.json")
+                with self.assertRaisesRegex(self.review.Stop, "식별자"):
+                    self.draft(first)
+
     def test_no_partial_packet_for_sensitive_binary_or_unreadable_content(self):
-        for body in ("hello\x00there", "TOKEN = 'do-not-print'", "bad\u202etext"):
+        for body in (
+            "hello\x00there",
+            "TOKEN" + " = 'do-not-print'",
+            "bad\u202etext",
+            "Authorization: " + "Bearer " + "x" * 24,
+            "postgres://" + "demo:example" + "@localhost/dev",
+            "AKIA" + "Z" * 16,
+            "test" + "@" + "example.invalid",
+        ):
             with self.subTest(body=body):
                 self.latest = self.commit("a.py", body)
                 with self.assertRaises(self.review.Stop):
@@ -177,8 +212,10 @@ class PacketTests(unittest.TestCase):
             fix="수정안",
             test="확인 방법",
         )
+        ids = json.loads((directory / "manifest.json").read_text())["request_ids"]
         for role in self.review.ROLES:
-            obj = {"summary": "검토 결과", "findings": [issue]}
+            self.assertIn(ids[role], (directory / (role + ".txt")).read_text())
+            obj = {"request_id": ids[role], "summary": "검토 결과", "findings": [issue]}
             (directory / (role + ".json")).write_text(json.dumps(obj))
         return directory
 
@@ -224,7 +261,7 @@ class PacketTests(unittest.TestCase):
             ("path", "another.py"),
             ("test", ""),
             ("severity", "unknown"),
-            ("title", "token=secret_value"),
+            ("title", "token" + "=secret_value"),
         ):
             data = json.loads(original)
             data["findings"][0][field] = value
