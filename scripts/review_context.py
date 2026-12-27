@@ -28,23 +28,43 @@ def symbol(node):
     return None
 
 
-def related_modules(tree, path, names):
+def related_modules(tree, path, names, gaps):
     """Only direct, explicitly named imports; never search installed dependencies."""
+    parents = PurePosixPath(path).parents
+    attributes: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            attributes.setdefault(node.value.id, set()).add(node.attr)
+
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom):
             continue
-        if not any((a.asname or a.name) in names for a in node.names):
+        matched = [a for a in node.names if (a.asname or a.name) in names]
+        if not matched:
             continue
-        module = (node.module or "").replace(".", "/")
-        if not module:
+        if node.level > len(parents):
+            gaps.add("상대 import 경로 미확인")
             continue
+        if node.module is None:
+            # In "from . import helper", the imported name itself is the module.
+            for alias in matched:
+                members = attributes.get(alias.asname or alias.name, set())
+                if not members:
+                    gaps.add("상대 import 정의 미확인")
+                    continue
+                sibling = parents[node.level - 1] / (alias.name + ".py")
+                yield (str(sibling),), members, members
+            continue
+        module = node.module.replace(".", "/") + ".py"
+        # The call site uses the local alias; the definition has the original name.
+        targets = {alias.name for alias in matched}
+        for alias in matched:
+            targets.update(attributes.get(alias.asname or alias.name, set()))
+        required = {alias.name for alias in matched if alias.asname}
         if node.level:
-            parents = PurePosixPath(path).parents
-            if node.level <= len(parents):
-                yield str(parents[node.level - 1] / (module + ".py"))
+            yield (str(parents[node.level - 1] / module),), targets, required
         else:
-            yield module + ".py"
-            yield "src/" + module + ".py"
+            yield (module, "src/" + module), targets, required
 
 
 def referenced_lines(tree, changed):
@@ -55,6 +75,11 @@ def referenced_lines(tree, changed):
         if getattr(node, "lineno", None) in changed:
             if name := symbol(node):
                 names.add(name)
+        if isinstance(node, ast.ImportFrom):
+            # A changed import can redirect a call on an unchanged line.
+            for alias in node.names:
+                if node.lineno in changed or alias.lineno in changed:
+                    names.add(alias.asname or alias.name)
     for fn in defs:
         if any(fn.lineno <= n <= fn.end_lineno for n in changed):
             modified.add(fn.name)
@@ -83,7 +108,8 @@ def collect(files, read_source):
     budget, room = MAX_BYTES, MAX_LINES
     loaded = {}
     seen = {}
-    module_requests = {}
+    module_requests: dict[tuple[str, ...], set[str]] = {}
+    required_members: dict[tuple[str, ...], set[str]] = {}
 
     def read(path):
         if path not in loaded:
@@ -146,34 +172,39 @@ def collect(files, read_source):
                 spans, names = referenced_lines(tree, changed)
                 for a, b, focus in spans:
                     add(path, lines, a, b, "호출 관계 후보", focus)
-                for module in related_modules(tree, path, names):
-                    module_requests.setdefault(module, set()).update(names)
+                for paths, targets, required in related_modules(tree, path, names, gaps):
+                    module_requests.setdefault(paths, set()).update(targets)
+                    if required:
+                        required_members.setdefault(paths, set()).update(required)
         for line in sorted(changed):
             if not nearby or nearby[-1][0] != path or line - 18 > nearby[-1][-1]:
                 nearby.append([path, lines, line - 18, line + 18])
             else:
                 nearby[-1][-1] = line + 18
-    for path, names in module_requests.items():
+    for paths, names in module_requests.items():
         if not room or not budget:
             gaps.add("참고 줄 또는 용량 한도")
             break
-        text = read(path)
-        if not text:
-            continue
-        tree = parse(text)
-        if tree is None:
-            gaps.add("참고 파일 구문 분석 불가")
-            continue
-        for fn in ast.walk(tree):
-            if isinstance(fn, FUNCTIONS) and fn.name in names:
-                add(
-                    path,
-                    text.split("\n"),
-                    fn.lineno,
-                    fn.end_lineno,
-                    "가져온 모듈의 정의 후보",
-                    fn.lineno,
-                )
+        required = required_members.get(paths, set())
+        missing = required.copy()
+        for path in paths:
+            text = read(path)
+            if not text:
+                continue
+            tree = parse(text)
+            if tree is None:
+                gaps.add("참고 파일 구문 분석 불가")
+                continue
+            lines = text.split("\n")
+            for fn in ast.walk(tree):
+                if not isinstance(fn, FUNCTIONS) or fn.name not in names:
+                    continue
+                if fn.name in required and fn not in tree.body:
+                    continue
+                missing.discard(fn.name)
+                add(path, lines, fn.lineno, fn.end_lineno, "가져온 모듈의 정의 후보", fn.lineno)
+        if missing:
+            gaps.add("가져온 모듈 또는 정의 미확인")
     for path, lines, start, end in nearby:
         add(path, lines, start, end, "변경 주변")
     return {"snippets": snippets, "gaps": sorted(gaps)}

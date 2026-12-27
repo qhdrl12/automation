@@ -218,6 +218,8 @@ def summarize(ticket, tickets, outside_states, pulls, dependents, today, holiday
         checks = CHECKS.get(pr.get("checks"), "미확인")
         status = f"PR #{pr['number']} {PR_STATES[pr['state']]} · 검사 {checks}"
         if pr["state"] == "open" and pr.get("review") == "mine":
+            if pr.get("risk") == "high":
+                status += " · 높은 위험도"
             if pr.get("requested"):
                 start = date.fromisoformat(pr["requested"])
                 days = workdays(start, today, holidays)

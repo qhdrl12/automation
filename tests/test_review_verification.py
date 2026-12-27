@@ -233,6 +233,42 @@ class IndependentReview(unittest.TestCase):
         self.decision([[1], [2]])
         self.assertEqual(len(self.final()["groups"]), 2)
 
+    def test_rejected_non_lead_cannot_return_as_an_additional_finding(self):
+        self.create()
+        self.decision()
+        data = review.read_json(self.dir, "verify")
+        data["clusters"][0]["verdict"] = "rejected"
+        issue = review.collect(self.dir, self.snapshot)["candidates"][1]
+        data["additional"] = [
+            dict(issue, fix="다른 수정안", test="다른 검사", evidence="추가 근거", counter="대조")
+        ]
+        self.write("verify", data)
+        with self.assertRaisesRegex(review.Stop, "기각"):
+            self.final()
+        data["additional"][0]["effect"] = "같은 줄의 별개 영향"
+        self.write("verify", data)
+        self.assertEqual(len(self.final()["additional"]), 1)
+
+    def test_copying_rejected_verifier_input_cannot_change_escaped_identity(self):
+        for role in review.ROLES:
+            report = review.read_json(self.dir, role)
+            report["findings"][0]["scenario"] = "first\nlast"
+            self.write(role, report)
+        prompt = self.create()
+        copied = json.loads(prompt.split("\n후보\n")[1].splitlines()[0])[0]
+        self.decision([[1]])
+        data = review.read_json(self.dir, "verify")
+        data["clusters"][0]["verdict"] = "rejected"
+        data["additional"] = [
+            dict(copied, fix="수정", test="검사", evidence="추가 근거", counter="대조")
+        ]
+        self.write("verify", data)
+        with self.assertRaisesRegex(review.Stop, "기각"):
+            self.final()
+        data["additional"][0]["scenario"] = r"first\nlast"
+        self.write("verify", data)
+        self.assertEqual(len(self.final()["additional"]), 1)
+
     def test_draft_is_gated_and_rejected_findings_are_audited_separately(self):
         with self.assertRaises(review.Stop):
             review.draft(self.dir, self.dir)

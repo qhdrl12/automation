@@ -511,6 +511,7 @@ def collect(directory, verified):
     locations = {f["path"]: set(f["targets"]) for f in verified["files"]}
     severity = ("높음", "중간", "낮음")
     entries = {}
+    original_claims = {}
     summaries = []
     probes = []
     reports = []
@@ -534,8 +535,12 @@ def collect(directory, verified):
             )
             key = (severity.index(item["severity"]), path, line, row)
             entries.setdefault(key, []).append(f"{role}/{index}")
+            # Pass validated JSON values to the verifier. Escaping is for display only.
+            original_claims[key] = finding_identity(item)
     candidates = []
+    claims = []
     for (rank, path, line, row), sources in sorted(entries.items(), key=lambda item: item[0][1:]):
+        claims.append({"id": len(candidates) + 1, **original_claims[rank, path, line, row]})
         candidates.append(
             dict(
                 id=len(candidates) + 1,
@@ -555,6 +560,7 @@ def collect(directory, verified):
         summaries=summaries,
         probes=probes,
         candidates=candidates,
+        claims=claims,
         digest=fingerprint([verified, reports]),
     )
 
@@ -609,10 +615,29 @@ def baseline(root, directory, historical=False):
 VERDICTS = {"supported": "근거 확인", "uncertain": "판단 보류", "rejected": "반증"}
 
 
+def finding_identity(item):
+    """Use the same comparison fields for verification and blind grading."""
+    return {key: item[key] for key in ("path", "line", "title", "scenario", "effect")}
+
+
+def check_additions(candidates, groups, additions):
+    if not additions:
+        return
+    rejected = {
+        fingerprint(finding_identity(candidates[number - 1]))
+        for group in groups
+        if group["verdict"] == "rejected"
+        for number in group["members"]
+    }
+    check(
+        all(fingerprint(finding_identity(item)) not in rejected for item in additions),
+        "기각한 후보를 추가 발견으로 다시 제출했습니다.",
+    )
+
+
 def verify_prompt(data, ticket):
     """Keep reviewer identity, votes, prior rankings and reference labels out of the task."""
-    fields = ("id", "path", "line", "title", "scenario", "effect")
-    claims = [{k: c[k] for k in fields} for c in data["candidates"]]
+    claims = data["claims"] if data["candidates"] else []
     observations = [
         dict(id=i, status=status, observation=s.split(" · ", 1)[-1])
         for i, (status, s) in enumerate(data["probes"], 1)
@@ -793,6 +818,7 @@ def validated(directory, data):
             for k in ("title", "scenario", "effect", "fix", "test", "evidence", "counter")
         }
         additions.append(dict(path=path, line=line, **values))
+    check_additions(items, groups, additions)
     observations = assess_observations(data, result.get("observations"), additions)
     incomplete = (
         any(not x["targets"] for x in data["bundle"]["files"])

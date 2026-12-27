@@ -138,7 +138,7 @@ def frozen(root):
 
 
 def anonymous(item):
-    return {key: item[key] for key in ("path", "line", "title", "scenario", "effect")}
+    return r.finding_identity(item)
 
 
 def candidate_set(pair):
@@ -238,6 +238,8 @@ def matches_for(root, gold, name, pair):
 
 
 def measure(run, index, truth):
+    r.check_additions(run["candidates"], run["groups"], run["additional"])
+
     def identify(item):
         return index[r.fingerprint(anonymous(item))]
 
