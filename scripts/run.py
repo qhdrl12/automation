@@ -1,160 +1,21 @@
 """가상 Jira와 GitHub를 한 번에 읽어 터미널에만 표시한다."""
 
-import json
 import sys
 import time
 from collections import defaultdict
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING or __package__:
+    from . import briefing_inputs as inputs
+else:
+    # Isolated script execution (-I) omits the script directory from sys.path.
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import briefing_inputs as inputs
 
 FIXTURE = Path(__file__).resolve().parents[1] / "examples/morning.json"
-KST = timezone(timedelta(hours=9))
-
-# 입력의 제목, 본문, 사용자명, URL은 출력에 사용하지 않는다.
-TOPICS = {
-    "guide": "실습 안내서",
-    "workshop": "실습 준비",
-    "catalog": "목록 조회",
-    "request": "연동 문의",
-    "examples": "예제 점검",
-}
-CHECKS = {"success": "성공", "pending": "대기", "failure": "실패"}
-PR_STATES = {"open": "검토 중", "draft": "초안", "merged": "머지", "closed": "종료"}
-TICKET_STATES = {
-    "active": "진행 중",
-    "blocked": "차단 상태",
-    "waiting": "계획 대기",
-    "done": "완료",
-    "planned": "시작 전",
-}
-
-
-class Incomplete(Exception):
-    """원본 값 대신 정해진 오류 사유만 표시한다."""
-
-
-def require(condition, reason):
-    if not condition:
-        raise Incomplete(reason)
-
-
-def valid_id(value):
-    return type(value) is int and 0 < value < 1_000_000
-
-
-def valid_text(value):
-    return isinstance(value, str) and bool(value.strip())
-
-
-def source(data, key, name, collection, identifier):
-    part = data.get(key)
-    require(isinstance(part, dict), f"{name} 출처 누락")
-    require(part.get("environment") == "synthetic", f"{name} 가상 환경 미확인")
-    require(part.get("complete") is True and not part.get("error"), f"{name} 조회 미완료")
-    try:
-        stamp = datetime.fromisoformat(part.get("as_of"))
-    except (TypeError, ValueError):
-        raise Incomplete(f"{name} 기준 시각 오류") from None
-    require(stamp.utcoffset() == KST.utcoffset(None), f"{name} 한국 기준 시각 미확인")
-    rows = part.get(collection)
-    require(isinstance(rows, list), f"{name} 목록 누락")
-    unique = {}
-    for row in rows:
-        number = row.get(identifier) if isinstance(row, dict) else None
-        require(valid_id(number), f"{name} 식별자 오류")
-        for field in ("changed", "requested"):
-            if row.get(field) is not None:
-                try:
-                    changed = date.fromisoformat(row[field])
-                except (ValueError, TypeError):
-                    raise Incomplete(f"{name} 이력 날짜 오류") from None
-                require(changed <= stamp.date(), f"{name} 미래 이력")
-        if number in unique:
-            # 객체 키 순서는 무시하되 중첩된 값에서도 false와 0 등을 구분한다.
-            previous = json.dumps(unique[number], sort_keys=True, allow_nan=False)
-            current = json.dumps(row, sort_keys=True, allow_nan=False)
-            require(previous == current, f"{name} 중복 내용 충돌")
-        else:
-            unique[number] = row
-    require(
-        type(part.get("total")) is int and part["total"] == len(unique), f"{name} 전체 건수 불일치"
-    )
-    return part, unique, stamp
-
-
-def parse_due(value):
-    if value is None:
-        return None
-    try:
-        return date.fromisoformat(value)
-    except (TypeError, ValueError):
-        raise Incomplete("Jira 기한 날짜 오류") from None
-
-
-def read_jira(data):
-    part, tickets, stamp = source(data, "jira", "Jira", "tickets", "id")
-    team = part.get("team")
-    require(
-        isinstance(team, dict)
-        and team.get("match") in ("all", "any")
-        and valid_text(team.get("component"))
-        and valid_text(team.get("label")),
-        "Jira 팀 조건 미확인",
-    )
-    require(
-        "active_sprint" in part
-        and (part["active_sprint"] is None or valid_id(part["active_sprint"])),
-        "Jira 스프린트 조회 오류",
-    )
-    match = all if team["match"] == "all" else any
-    selected = {}
-    outside_states = {}
-    for number, ticket in tickets.items():
-        for field in ("components", "labels"):
-            require(
-                isinstance(ticket.get(field), list) and all(map(valid_text, ticket[field])),
-                "Jira 팀 분류 오류",
-            )
-        require(ticket.get("state") in TICKET_STATES, "Jira 상태 미확인")
-        due = parse_due(ticket.get("due"))
-        decision = ticket.get("decision")
-        if decision is not None:
-            require(
-                isinstance(decision, dict) and decision.get("state") in ("pending", "resolved"),
-                "Jira 결정 상태 미확인",
-            )
-            decision = {**decision, "due": parse_due(decision.get("due"))}
-        require(
-            "sprint" in ticket and (ticket["sprint"] is None or valid_id(ticket["sprint"])),
-            "Jira 스프린트 정보 오류",
-        )
-        require(
-            ticket.get("operations") is None or type(ticket["operations"]) is bool,
-            "Jira 운영 분류 오류",
-        )
-        refs = ticket.get("blocked_by", [])
-        require(
-            isinstance(refs, list) and all(map(valid_id, refs)) and number not in refs,
-            "Jira 선행 관계 오류",
-        )
-        matches = (team["component"] in ticket["components"], team["label"] in ticket["labels"])
-        if match(matches):
-            selected[number] = {**ticket, "due": due, "decision": decision}
-        else:
-            outside_states[number] = ticket["state"]
-    return part, selected, outside_states, stamp
-
-
-def read_github(data):
-    part, pulls, stamp = source(data, "github", "GitHub", "pull_requests", "number")
-    linked = defaultdict(list)
-    for number in sorted(pulls):
-        pr = pulls[number]
-        require(pr.get("ticket") is None or valid_id(pr["ticket"]), "GitHub 연결 키 오류")
-        require(pr.get("state") in PR_STATES, "GitHub PR 상태 미확인")
-        require(pr.get("review") in ("mine", "other", "done", "none"), "GitHub 리뷰 상태 미확인")
-        linked[pr.get("ticket")].append(pr)
-    return part, linked, stamp
+Incomplete = inputs.Incomplete
 
 
 def workdays(start, today, holidays):
@@ -215,13 +76,13 @@ def summarize(ticket, tickets, outside_states, pulls, dependents, today, holiday
         actions.append((3, today, "남은 완료 조건을 확인하세요."))
     reviews = []
     for pr in pulls:
-        checks = CHECKS.get(pr.get("checks"), "미확인")
-        status = f"PR #{pr['number']} {PR_STATES[pr['state']]} · 검사 {checks}"
+        checks = inputs.CHECKS.get(pr.get("checks"), "미확인")
+        status = f"PR #{pr['number']} {inputs.PR_STATES[pr['state']]} · 검사 {checks}"
         if pr["state"] == "open" and pr.get("review") == "mine":
             if pr.get("risk") == "high":
                 status += " · 높은 위험도"
             if pr.get("requested"):
-                start = date.fromisoformat(pr["requested"])
+                start = pr["requested"]
                 days = workdays(start, today, holidays)
                 if days:
                     status += f" · 리뷰 대기 {days}영업일"
@@ -242,22 +103,25 @@ def summarize(ticket, tickets, outside_states, pulls, dependents, today, holiday
         if not all(history):
             details.append("이력 미확인")
         else:
-            last = max(map(date.fromisoformat, history))
+            last = max(history)
             days = workdays(last, today, holidays)
             if days >= 3:
                 details.append(f"정체 후보 · {days}영업일 변화 없음")
                 actions.append((7, last, "계속 진행 중인지 확인하세요."))
-    evidence = " · ".join(details) or TICKET_STATES[state]
+    evidence = " · ".join(details) or inputs.TICKET_STATES[state]
     return min(actions) if actions else None, "\n      ".join([evidence, *reviews])
 
 
 def render(data):
-    require(isinstance(data, dict), "가상 자료 형식 오류")
-    jira, tickets, outside_states, stamp = read_jira(data)
-    github, linked, github_stamp = read_github(data)
-    require(stamp == github_stamp, "두 출처의 기준 시각 불일치")
-    holidays = {date.fromisoformat(day) for day in data.get("holidays", [])}
-    groups = {"현재 스프린트": [], "운영": [], "분류 확인 필요": []}
+    """Preserve the original combined-fixture entry point."""
+    return render_briefing(inputs.from_fixture(data))
+
+
+def render_briefing(briefing: inputs.BriefingInputs):
+    stamp = briefing.stamp
+    tickets, linked = briefing.tickets, briefing.linked
+    outside_states, holidays = briefing.outside_states, briefing.holidays
+    groups: dict[str, list[str]] = {"현재 스프린트": [], "운영": [], "분류 확인 필요": []}
     actions = []
     dependents = defaultdict(list)
     skipped = {}
@@ -266,7 +130,7 @@ def render(data):
             for ref in set(ticket.get("blocked_by", [])):
                 dependents[ref].append(f"티켓 {number}")
     for number, ticket in sorted(tickets.items()):
-        active = jira["active_sprint"] is not None and ticket["sprint"] == jira["active_sprint"]
+        active = briefing.active_sprint is not None and ticket["sprint"] == briefing.active_sprint
         operations = ticket.get("operations")
         pulls = linked.get(number, [])
         if operations is False and not active:
@@ -277,7 +141,7 @@ def render(data):
             continue
         group = {True: "운영", False: "현재 스프린트", None: "분류 확인 필요"}[operations]
         both = " (스프린트 포함)" if active and operations else ""
-        title = f"티켓 {number} {TOPICS.get(ticket.get('topic'), '주제 미확인')}"
+        title = f"티켓 {number} {inputs.TOPICS.get(ticket['topic'], '주제 미확인')}"
         action, evidence = summarize(
             ticket, tickets, outside_states, pulls, dependents[number], stamp.date(), holidays
         )
@@ -297,7 +161,7 @@ def render(data):
         groups.setdefault(group, []).extend(f"  PR #{pr['number']} {reason}" for pr in pulls)
     lines = [
         f"아침 브리핑  ·  {stamp:%Y-%m-%d %H:%M} KST  ·  가상 자료 / 읽기 전용",
-        f"조회 완료  Jira {jira['total']}건 · GitHub PR {github['total']}건 · 팀 조건 일치 {len(tickets)}건",
+        f"조회 완료  Jira {briefing.jira_total}건 · GitHub PR {briefing.github_total}건 · 팀 조건 일치 {len(tickets)}건",
         "",
         "오늘 먼저 볼 일",
     ]
@@ -309,17 +173,11 @@ def render(data):
     for title, rows in groups.items():
         if title == "분류 확인 필요" and not rows:
             continue
-        if title == "현재 스프린트" and jira["active_sprint"] is None:
+        if title == "현재 스프린트" and briefing.active_sprint is None:
             lines.extend(["", "스프린트 미설정"])
             continue
         lines.extend(["", f"{title} {len(rows)}건", *rows])
     return "\n".join(lines)
-
-
-def unique_fields(pairs):
-    obj = dict(pairs)
-    require(len(obj) == len(pairs), "가상 자료 필드 중복")
-    return obj
 
 
 def main(args):
@@ -334,14 +192,14 @@ def main(args):
     try:
         while True:
             try:
-                raw = path.read_bytes()
+                briefing = inputs.read_fixture(path)
                 break
             except (TimeoutError, BlockingIOError):
                 if retries == len(waits):
                     raise Incomplete("가상 자료 읽기 시간 초과") from None
                 time.sleep(waits[retries])
                 retries += 1
-        output = render(json.loads(raw, object_pairs_hook=unique_fields))
+        output = render_briefing(briefing)
         if retries:
             print(f"가상 자료 조회 복구 · 재시도 {retries}회", file=sys.stderr)
         print(output)
@@ -355,7 +213,7 @@ def main(args):
         reason = "가상 자료 접근 거절"
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError):
         reason = "가상 자료 형식 또는 접근 오류"
-    now = datetime.now(KST)
+    now = datetime.now(inputs.KST)
     print(
         f"브리핑 중단 · {reason} · {now:%Y-%m-%d %H:%M:%S} KST · 재시도 {retries}회\n"
         "두 출처와 입력 형식을 확인한 뒤 다시 실행하세요.",

@@ -86,6 +86,87 @@ class MorningBriefing(unittest.TestCase):
                 self.assertNotIn("Traceback", result.stderr)
 
 
+class BriefingInputs(unittest.TestCase):
+    def setUp(self):
+        self.data = json.loads(FIXTURE.read_bytes())
+        self.jira = self.data["jira"]
+        self.github = self.data["github"]
+
+    def test_separate_responses_match_one_file_without_io_or_mutation(self):
+        self.data["holidays"] = ["2026-06-11"]
+        self.github["pull_requests"][0]["risk"] = "high"
+        original = deepcopy(self.data)
+        expected = run.render(self.data)
+        with patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected file read")):
+            briefing = run.inputs.from_sources(
+                jira=self.jira, github=self.github, holidays=self.data["holidays"]
+            )
+            self.assertEqual(self.data, original)
+            self.jira["tickets"][1]["blocked_by"].clear()
+            self.github["pull_requests"][0]["state"] = "closed"
+            self.assertEqual(run.render_briefing(briefing), expected)
+        self.assertIn("높은 위험도", expected)
+        self.assertNotIn("정체 후보", expected)
+
+    def test_untrusted_text_does_not_cross_the_input_boundary(self):
+        marker = "UNTRUSTED_FREE_TEXT"
+        self.jira["tickets"][0].update(title=marker, topic=marker, body=marker)
+        self.jira["tickets"][0]["decision"].update(notes=marker, kind=marker)
+        self.github["pull_requests"][0].update(author=marker, comments=[marker], checks=marker)
+        briefing = run.inputs.from_sources(jira=self.jira, github=self.github)
+        self.assertNotIn(marker, repr(briefing))
+        text = run.render_briefing(briefing)
+        self.assertNotIn(marker, text)
+        self.assertIn("주제 미확인", text)
+        self.assertIn("검사 미확인", text)
+
+    def test_no_partial_or_mixed_briefing_from_independent_responses(self):
+        with self.assertRaisesRegex(run.Incomplete, "Jira 출처 누락"):
+            run.inputs.from_sources(github=self.github)
+        with self.assertRaisesRegex(run.Incomplete, "GitHub 출처 누락"):
+            run.inputs.from_sources(jira=self.jira)
+        for jira, github, reason in (
+            (None, self.github, "Jira"),
+            (self.jira, None, "GitHub"),
+            (self.jira, {**self.github, "environment": "other"}, "환경"),
+            (
+                {**self.jira, "environment": "other"},
+                {**self.github, "environment": "other"},
+                "환경",
+            ),
+            (self.jira, {**self.github, "complete": False}, "미완료"),
+            ({**self.jira, "total": 0}, self.github, "건수"),
+            (self.jira, {**self.github, "as_of": "2026-06-15T09:01:00+09:00"}, "시각"),
+        ):
+            with self.subTest(reason=reason), self.assertRaisesRegex(run.Incomplete, reason):
+                run.inputs.from_sources(jira=jira, github=github)
+
+    def test_conflicting_duplicate_is_detected_before_discarding_unused_fields(self):
+        rows = self.github["pull_requests"]
+        rows.append({**rows[0], "comment": "different"})
+        with self.assertRaisesRegex(run.Incomplete, "GitHub 중복"):
+            run.inputs.from_sources(jira=self.jira, github=self.github)
+
+    def test_invalid_structured_fields_do_not_turn_into_a_normal_briefing(self):
+        for row, field, name in (
+            (self.jira["tickets"][0], "topic", "Jira"),
+            (self.github["pull_requests"][0], "checks", "GitHub"),
+        ):
+            with self.subTest(field=field), patch.dict(row, {field: ["bad"]}):
+                with self.assertRaisesRegex(run.Incomplete, name):
+                    run.inputs.from_sources(jira=self.jira, github=self.github)
+        invalid_holidays: tuple[object, ...] = ({}, ["2026-02-30"])
+        for holidays in invalid_holidays:
+            with self.subTest(holidays=holidays), self.assertRaisesRegex(run.Incomplete, "휴일"):
+                run.inputs.from_sources(jira=self.jira, github=self.github, holidays=holidays)
+
+    def test_complete_empty_responses_are_valid(self):
+        self.jira.update(tickets=[], total=0)
+        self.github.update(pull_requests=[], total=0)
+        briefing = run.inputs.from_sources(jira=self.jira, github=self.github)
+        self.assertIn("Jira 0건 · GitHub PR 0건", run.render_briefing(briefing))
+
+
 class Classification(unittest.TestCase):
     def setUp(self):
         self.data = json.loads(FIXTURE.read_bytes())
@@ -391,6 +472,13 @@ class SafeExecution(unittest.TestCase):
         with redirect_stdout(out), redirect_stderr(err):
             code = run.main(list(args))
         return code, out.getvalue(), err.getvalue()
+
+    def test_combined_fixture_is_read_once_for_both_sources(self):
+        with patch.object(Path, "read_bytes", return_value=FIXTURE.read_bytes()) as read:
+            code, output, error = self.invoke()
+        self.assertEqual((code, error), (0, ""))
+        read.assert_called_once_with()
+        self.assertEqual(output, run.render(json.loads(FIXTURE.read_bytes())) + "\n")
 
     def test_retry_only_transient_errors_then_stop(self):
         with patch.object(Path, "read_bytes", side_effect=TimeoutError("HIDDEN")) as read:
