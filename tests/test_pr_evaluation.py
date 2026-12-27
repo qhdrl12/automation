@@ -240,6 +240,29 @@ class PairedEvaluation(unittest.TestCase):
         self.assertEqual(stats["unique"], 5)
         self.assertEqual(stats["valid"], 1)
 
+    def test_rejected_candidate_is_not_credited_through_additions(self):
+        rows = [
+            dict(path="module", line="R1", title=title, scenario="조건", effect="결과")
+            for title in ("대표", "다른 표현")
+        ]
+        run = dict(
+            raw=2,
+            before=2,
+            candidates=rows,
+            observations=[],
+            incomplete=False,
+            groups=[dict(members=[1, 2], verdict="rejected")],
+            additional=[dict(rows[1], evidence="나중에 추가")],
+        )
+        index = {review.fingerprint(row): i for i, row in enumerate(rows, 1)}
+        with self.assertRaisesRegex(review.Stop, "기각"):
+            self.app.measure(run, index, {"target": {2}})
+        for verdict in ("supported", "uncertain"):
+            run["groups"] = [dict(members=[1, 2], verdict=verdict)]
+            self.assertEqual(
+                self.app.measure(run, index, {"target": {2}})["with_extra"], ["target"]
+            )
+
     def test_newly_discovered_issue_has_separate_credit_and_never_doubles_a_hit(self):
         rows = [
             dict(path="module", line="R1", title=title, scenario="조건", effect="결과")

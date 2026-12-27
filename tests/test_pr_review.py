@@ -111,6 +111,133 @@ class PacketTests(unittest.TestCase):
         self.assertNotIn("wrong module", support)
         self.assertLessEqual(len(support.encode()), 45_000)
 
+    def test_relative_import_collects_sibling_definition_from_selected_commit(self):
+        (self.repo / "pkg").mkdir()
+        self.commit("helper.py", "def scale(value):\n    return 'wrong scope'\n")
+        self.base = self.commit("pkg/helper.py", "def scale(value):\n    return value * 7\n")
+        self.latest = self.commit("pkg/use.py", "from . import helper\nprint(helper.scale(3))\n")
+        (self.repo / "pkg/helper.py").write_text("def scale(value):\n    return 'local copy'\n")
+        context = self.packet()["context"]
+        self.assertIn("value * 7", json.dumps(context["snippets"]))
+        self.assertNotIn("wrong scope", json.dumps(context))
+        self.assertNotIn("local copy", json.dumps(context))
+        self.assertFalse(context["gaps"])
+
+    def test_from_import_alias_finds_original_function_in_src_layout(self):
+        (self.repo / "src/pkg").mkdir(parents=True)
+        self.base = self.commit("src/pkg/mod.py", "def scale(value):\n    return value * 11\n")
+        self.latest = self.commit("a.py", "from pkg.mod import scale as s\nprint(s(4))\n")
+        context = self.packet()["context"]
+        self.assertIn("value * 11", json.dumps(context["snippets"]))
+        self.assertFalse(context["gaps"])
+
+    def test_unresolved_relative_target_reports_a_gap(self):
+        (self.repo / "pkg").mkdir()
+        self.base = self.commit("pkg/helper.py", "def unrelated():\n    return 1\n")
+        for module in ("missing", "helper"):
+            with self.subTest(module=module):
+                self.latest = self.commit(
+                    "pkg/use.py", f"from . import {module} as h\nprint(h.unknown())\n"
+                )
+                context = self.packet()["context"]
+                self.assertTrue(context["gaps"])
+                self.assertFalse(context["snippets"])
+
+    def test_import_only_change_follows_unchanged_usage(self):
+        (self.repo / "pkg").mkdir()
+        self.commit("pkg/helpers.py", "async def adjust(x):\n    return x + 13\n")
+        for original, replacement, call in (
+            ("from . import legacy as h", "from . import helpers as h", "h.adjust(2)"),
+            ("from .legacy import adjust as fn", "from .helpers import adjust as fn", "fn(2)"),
+        ):
+            with self.subTest(replacement=replacement):
+                self.base = self.commit("pkg/use.py", f"{original}\n{call}\n")
+                self.latest = self.commit("pkg/use.py", f"{replacement}\n{call}\n")
+                packet = self.packet()
+                self.assertEqual(packet["files"][0]["targets"], ["L1", "R1"])
+                self.assertIn("x + 13", json.dumps(packet["context"]["snippets"]))
+
+    def test_sibling_attribute_does_not_match_unrelated_method_or_nested_function(self):
+        (self.repo / "pkg").mkdir()
+        self.base = self.commit(
+            "pkg/helpers.py",
+            "class Other:\n    def adjust(self): return 0\n"
+            "def outer():\n    def adjust(): return 1\n",
+        )
+        self.latest = self.commit("pkg/use.py", "from . import helpers\nhelpers.adjust()\n")
+        context = self.packet()["context"]
+        self.assertEqual(context["snippets"], [])
+        self.assertTrue(context["gaps"])
+
+    def test_local_alias_does_not_select_same_named_unrelated_function(self):
+        self.base = self.commit(
+            "helpers.py", "def scale(x): return x + 7\ndef s(x): return 'unrelated'\n"
+        )
+        self.latest = self.commit("a.py", "from helpers import scale as s\nprint(s(1))\n")
+        snippets = json.dumps(self.packet()["context"]["snippets"])
+        self.assertIn("x + 7", snippets)
+        self.assertNotIn("unrelated", snippets)
+
+    def test_relative_module_from_repository_root_package(self):
+        self.commit("__init__.py", "# root package\n")
+        self.base = self.commit("helpers.py", "def scale(x): return x * 19\n")
+        self.latest = self.commit("a.py", "from . import helpers as h\nprint(h.scale(2))\n")
+        context = self.packet()["context"]
+        self.assertIn("x * 19", json.dumps(context["snippets"]))
+
+    def test_second_import_does_not_reintroduce_an_unrelated_alias(self):
+        self.base = self.commit(
+            "mod.py",
+            "def scale(x): return x * 7\ndef lower(x): return x - 1\ndef s(x): return 33\n",
+        )
+        self.latest = self.commit(
+            "a.py", "from mod import scale as s\nfrom mod import lower\nprint(s(lower(1)))\n"
+        )
+        snippets = json.dumps(self.packet()["context"]["snippets"])
+        self.assertIn("return x * 7", snippets)
+        self.assertIn("return x - 1", snippets)
+        self.assertNotIn("return 33", snippets)
+
+    def test_direct_constructor_selects_only_the_imported_class_method(self):
+        self.base = self.commit(
+            "helpers.py",
+            "class Other:\n    def scale(self, x): return 'wrong class'\n"
+            "def scale(x): return 'wrong function'\n"
+            "class Client:\n    def scale(self, x): return x * 23\n",
+        )
+        for binding, receiver in (("Client", "Client"), ("Client as C", "C")):
+            with self.subTest(receiver=receiver):
+                self.latest = self.commit(
+                    "a.py", f"from helpers import {binding}\nprint({receiver}().scale(1))\n"
+                )
+                context = self.packet()["context"]
+                snippets = json.dumps(context["snippets"])
+                self.assertIn("x * 23", snippets)
+                self.assertNotIn("wrong", snippets)
+                self.assertFalse(context["gaps"])
+
+    def test_module_level_control_flow_keeps_conditional_imports_in_scope(self):
+        (self.repo / "pkg").mkdir()
+        self.base = self.commit(
+            "pkg/helpers.py",
+            "if True:\n    def scale(x): return x * 29\n"
+            "try:\n    async def offset(x): return x + 31\nexcept ImportError:\n    pass\n"
+            "class Other:\n    def scale(self, x): return 'wrong class'\n"
+            "def wrap():\n    def offset(x): return 'wrong scope'\n",
+        )
+        for source in (
+            "from .helpers import scale as s, offset as o\ns(o(1))\n",
+            "from . import helpers as h\nh.scale(h.offset(1))\n",
+        ):
+            with self.subTest(source=source):
+                self.latest = self.commit("pkg/use.py", source)
+                context = self.packet()["context"]
+                snippets = json.dumps(context["snippets"])
+                self.assertIn("x * 29", snippets)
+                self.assertIn("x + 31", snippets)
+                self.assertNotIn("wrong", snippets)
+                self.assertFalse(context["gaps"])
+
     def test_sensitive_or_symbolic_dependency_is_not_included(self):
         body = "def double(x):\n    return x\n" + "TOKEN" + " = 'do-not-print'\n"
         self.base = self.commit("helpers.py", body)

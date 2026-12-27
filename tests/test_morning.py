@@ -295,6 +295,20 @@ class Classification(unittest.TestCase):
         pr.pop("requested")
         self.assertIn("리뷰 시점 미확인", self.brief())
 
+    def test_high_risk_visible_in_details_even_when_decision_takes_priority(self):
+        for blocked_by in ([], [42]):
+            with self.subTest(blocked_by=blocked_by):
+                self.tickets[1]["blocked_by"] = blocked_by
+                self.pulls[0]["risk"] = "normal"
+                original, normal = self.brief().split("현재 스프린트", 1)
+                self.pulls[0]["risk"] = "high"
+                focus, details = self.brief().split("현재 스프린트", 1)
+                self.assertEqual(original, focus)
+                self.assertIn("오늘 먼저 검토할까요?", focus)
+                self.assertNotIn("높은 위험도", normal)
+                self.assertRegex(details, r"PR #18[^\n]*높은 위험도")
+                self.assertEqual(details.count("PR #18"), 1)
+
     def test_review_blocking_other_work_then_high_risk_then_age(self):
         self.tickets[0].pop("decision")
         self.tickets[3].pop("due")
