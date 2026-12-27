@@ -33,8 +33,11 @@ def related_modules(tree, path, names, gaps):
     parents = PurePosixPath(path).parents
     attributes: dict[str, set[str]] = {}
     for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            attributes.setdefault(node.value.id, set()).add(node.attr)
+        if isinstance(node, ast.Attribute):
+            # Both Client.scale and Client().scale refer to the imported binding.
+            receiver = node.value.func if isinstance(node.value, ast.Call) else node.value
+            if isinstance(receiver, ast.Name):
+                attributes.setdefault(receiver.id, set()).add(node.attr)
 
     for node in ast.walk(tree):
         if not isinstance(node, ast.ImportFrom):
@@ -57,14 +60,35 @@ def related_modules(tree, path, names, gaps):
             continue
         module = node.module.replace(".", "/") + ".py"
         # The call site uses the local alias; the definition has the original name.
-        targets = {alias.name for alias in matched}
+        targets: set[str] = set()
+        required: set[str] = set()
         for alias in matched:
-            targets.update(attributes.get(alias.asname or alias.name, set()))
-        required = {alias.name for alias in matched if alias.asname}
+            targets.add(alias.name)
+            members = attributes.get(alias.asname or alias.name, set())
+            if members:
+                required.update(f"{alias.name}.{member}" for member in members)
+            elif alias.asname:
+                required.add(alias.name)
+        targets.update(required)
         if node.level:
             yield (str(parents[node.level - 1] / module),), targets, required
         else:
             yield (module, "src/" + module), targets, required
+
+
+def imported_definitions(tree):
+    """Follow control flow within a scope, but never enter a function or nested class."""
+    pending = [(tree, "")]
+    while pending:
+        block, prefix = pending.pop()
+        for node in ast.iter_child_nodes(block):
+            if isinstance(node, FUNCTIONS):
+                yield prefix + node.name, node
+            elif isinstance(node, ast.ClassDef):
+                if not prefix:
+                    pending.append((node, node.name + "."))
+            elif isinstance(node, (ast.stmt, ast.ExceptHandler, ast.match_case)):
+                pending.append((node, prefix))
 
 
 def referenced_lines(tree, changed):
@@ -196,12 +220,10 @@ def collect(files, read_source):
                 gaps.add("참고 파일 구문 분석 불가")
                 continue
             lines = text.split("\n")
-            for fn in ast.walk(tree):
-                if not isinstance(fn, FUNCTIONS) or fn.name not in names:
+            for name, fn in imported_definitions(tree):
+                if name not in names:
                     continue
-                if fn.name in required and fn not in tree.body:
-                    continue
-                missing.discard(fn.name)
+                missing.discard(name)
                 add(path, lines, fn.lineno, fn.end_lineno, "가져온 모듈의 정의 후보", fn.lineno)
         if missing:
             gaps.add("가져온 모듈 또는 정의 미확인")

@@ -198,6 +198,46 @@ class PacketTests(unittest.TestCase):
         self.assertIn("return x - 1", snippets)
         self.assertNotIn("return 33", snippets)
 
+    def test_direct_constructor_selects_only_the_imported_class_method(self):
+        self.base = self.commit(
+            "helpers.py",
+            "class Other:\n    def scale(self, x): return 'wrong class'\n"
+            "def scale(x): return 'wrong function'\n"
+            "class Client:\n    def scale(self, x): return x * 23\n",
+        )
+        for binding, receiver in (("Client", "Client"), ("Client as C", "C")):
+            with self.subTest(receiver=receiver):
+                self.latest = self.commit(
+                    "a.py", f"from helpers import {binding}\nprint({receiver}().scale(1))\n"
+                )
+                context = self.packet()["context"]
+                snippets = json.dumps(context["snippets"])
+                self.assertIn("x * 23", snippets)
+                self.assertNotIn("wrong", snippets)
+                self.assertFalse(context["gaps"])
+
+    def test_module_level_control_flow_keeps_conditional_imports_in_scope(self):
+        (self.repo / "pkg").mkdir()
+        self.base = self.commit(
+            "pkg/helpers.py",
+            "if True:\n    def scale(x): return x * 29\n"
+            "try:\n    async def offset(x): return x + 31\nexcept ImportError:\n    pass\n"
+            "class Other:\n    def scale(self, x): return 'wrong class'\n"
+            "def wrap():\n    def offset(x): return 'wrong scope'\n",
+        )
+        for source in (
+            "from .helpers import scale as s, offset as o\ns(o(1))\n",
+            "from . import helpers as h\nh.scale(h.offset(1))\n",
+        ):
+            with self.subTest(source=source):
+                self.latest = self.commit("pkg/use.py", source)
+                context = self.packet()["context"]
+                snippets = json.dumps(context["snippets"])
+                self.assertIn("x * 29", snippets)
+                self.assertIn("x + 31", snippets)
+                self.assertNotIn("wrong", snippets)
+                self.assertFalse(context["gaps"])
+
     def test_sensitive_or_symbolic_dependency_is_not_included(self):
         body = "def double(x):\n    return x\n" + "TOKEN" + " = 'do-not-print'\n"
         self.base = self.commit("helpers.py", body)
