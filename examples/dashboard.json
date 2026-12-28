@@ -1,0 +1,129 @@
+{
+  "jira": {
+    "environment": "synthetic",
+    "as_of": "2026-06-15T09:00:00+09:00",
+    "complete": true,
+    "total": 9,
+    "team": {
+      "component": "sample",
+      "label": "demo",
+      "match": "all"
+    },
+    "active_sprint": 8,
+    "tickets": [
+      {"id":42,"topic":"guide","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-11","decision":{"state":"pending","kind":"review_first","due":"2026-06-15"}},
+      {"id":43,"topic":"workshop","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12","blocked_by":[42]},
+      {"id":44,"topic":"catalog","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12"},
+      {"id":45,"topic":"setup","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"done","changed":"2026-06-15"},
+      {"id":46,"topic":"scope","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12","decision":{"state":"pending","kind":"scope","due":"2026-06-16"}},
+      {"id":47,"topic":"test","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12"},
+      {"id":48,"topic":"api","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"done","changed":"2026-06-12"},
+      {"id":51,"topic":"request","components":["sample"],"labels":["demo"],"sprint":null,"operations":true,"state":"waiting","changed":"2026-06-09","due":"2026-06-12"},
+      {"id":52,"topic":"examples","components":["sample"],"labels":["demo"],"sprint":8,"operations":true,"state":"active","changed":"2026-06-10"}
+    ],
+    "meetings": [
+      {
+        "kind": "sprint",
+        "at": "2026-06-15T10:00:00+09:00",
+        "ticket": 43
+      },
+      {
+        "kind": "review",
+        "at": "2026-06-15T14:00:00+09:00",
+        "ticket": 46
+      }
+    ],
+    "goal": {
+      "kind": "workshop",
+      "tickets": [
+        42,
+        43,
+        45,
+        46,
+        47,
+        48
+      ],
+      "end": "2026-06-19"
+    }
+  },
+  "github": {
+    "environment": "synthetic",
+    "as_of": "2026-06-15T09:00:00+09:00",
+    "complete": true,
+    "total": 5,
+    "pull_requests": [
+      {"number":18,"ticket":42,"state":"open","checks":"success","changed":"2026-06-12","review":"mine","requested":"2026-06-12"},
+      {"number":19,"ticket":44,"state":"merged","checks":"success","changed":"2026-06-12","review":"done"},
+      {"number":20,"ticket":52,"state":"draft","checks":"pending","changed":"2026-06-10","review":"none"},
+      {"number":21,"ticket":47,"state":"open","checks":"pending","changed":"2026-06-15","review":"mine","requested":"2026-06-15","risk":"high"},
+      {"number":22,"ticket":46,"state":"open","checks":"success","changed":"2026-06-12","review":"mine","requested":"2026-06-10"}
+    ]
+  },
+  "previous": {
+    "jira": {
+      "environment": "synthetic",
+      "as_of": "2026-06-14T09:00:00+09:00",
+      "complete": true,
+      "total": 9,
+      "team": {
+        "component": "sample",
+        "label": "demo",
+        "match": "all"
+      },
+      "active_sprint": 8,
+      "tickets": [
+        {"id":42,"topic":"guide","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-11","decision":{"state":"pending","kind":"review_first","due":"2026-06-15"}},
+        {"id":43,"topic":"workshop","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12","blocked_by":[42]},
+        {"id":44,"topic":"catalog","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12"},
+        {"id":45,"topic":"setup","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12"},
+        {"id":46,"topic":"scope","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12"},
+        {"id":47,"topic":"test","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"active","changed":"2026-06-12"},
+        {"id":48,"topic":"api","components":["sample"],"labels":["demo"],"sprint":8,"operations":false,"state":"done","changed":"2026-06-12"},
+        {"id":51,"topic":"request","components":["sample"],"labels":["demo"],"sprint":null,"operations":true,"state":"waiting","changed":"2026-06-09","due":"2026-06-12"},
+        {"id":52,"topic":"examples","components":["sample"],"labels":["demo"],"sprint":8,"operations":true,"state":"active","changed":"2026-06-10"}
+      ]
+    },
+    "github": {
+      "environment": "synthetic",
+      "as_of": "2026-06-14T09:00:00+09:00",
+      "complete": true,
+      "total": 4,
+      "pull_requests": [
+        {
+          "number": 18,
+          "ticket": 42,
+          "state": "open",
+          "checks": "success",
+          "changed": "2026-06-12",
+          "review": "mine",
+          "requested": "2026-06-12"
+        },
+        {
+          "number": 19,
+          "ticket": 44,
+          "state": "merged",
+          "checks": "success",
+          "changed": "2026-06-12",
+          "review": "done"
+        },
+        {
+          "number": 20,
+          "ticket": 52,
+          "state": "draft",
+          "checks": "pending",
+          "changed": "2026-06-10",
+          "review": "none"
+        },
+        {
+          "number": 22,
+          "ticket": 46,
+          "state": "open",
+          "checks": "success",
+          "changed": "2026-06-12",
+          "review": "mine",
+          "requested": "2026-06-10"
+        }
+      ]
+    }
+  }
+}

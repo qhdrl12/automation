@@ -15,6 +15,10 @@ TOPICS = {
     "catalog": "목록 조회",
     "request": "연동 문의",
     "examples": "예제 점검",
+    "setup": "실습 환경",
+    "scope": "배포 범위",
+    "test": "부하 테스트",
+    "api": "API 명세",
 }
 CHECKS = {"success": "성공", "pending": "대기", "failure": "실패"}
 PR_STATES = {"open": "검토 중", "draft": "초안", "merged": "머지", "closed": "종료"}
@@ -145,7 +149,7 @@ def read_jira(part):
             decision = {
                 "state": decision["state"],
                 "due": parse_due(decision.get("due")),
-                "kind": "review_first" if decision.get("kind") == "review_first" else None,
+                "kind": known(decision.get("kind"), ("review_first", "scope"), "Jira"),
             }
         require(
             "sprint" in ticket and (ticket["sprint"] is None or valid_id(ticket["sprint"])),
@@ -155,6 +159,7 @@ def read_jira(part):
             ticket.get("operations") is None or type(ticket["operations"]) is bool,
             "Jira 운영 분류 오류",
         )
+        require(type(ticket.get("incident", False)) is bool, "Jira 장애 표시 오류")
         refs = ticket.get("blocked_by", [])
         require(
             isinstance(refs, list) and all(map(valid_id, refs)) and number not in refs,
@@ -169,6 +174,7 @@ def read_jira(part):
                 "state": ticket["state"],
                 "changed": ticket.get("changed"),
                 "blocked_by": tuple(refs),
+                "incident": ticket.get("incident", False),
                 "due": due,
                 "decision": decision,
             }
@@ -234,5 +240,9 @@ def from_fixture(data) -> BriefingInputs:
     )
 
 
+def read_data(path: Path):
+    return json.loads(path.read_bytes(), object_pairs_hook=unique_fields)
+
+
 def read_fixture(path: Path) -> BriefingInputs:
-    return from_fixture(json.loads(path.read_bytes(), object_pairs_hook=unique_fields))
+    return from_fixture(read_data(path))
