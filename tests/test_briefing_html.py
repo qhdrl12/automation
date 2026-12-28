@@ -6,6 +6,7 @@ from contextlib import chdir, redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
+from unittest.mock import patch
 
 from scripts import briefing_html as dashboard
 from scripts import briefing_inputs as inputs
@@ -49,6 +50,40 @@ def scenario(name):
 
 
 class Dashboard(unittest.TestCase):
+    def test_cancel_during_retry_preserves_last_good_report(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "dashboard.html"
+            output.write_text("previous")
+            err = StringIO()
+            with (
+                patch.object(inputs, "read_data", side_effect=TimeoutError),
+                patch("time.sleep", side_effect=KeyboardInterrupt),
+                redirect_stderr(err),
+            ):
+                self.assertEqual(dashboard.main(SAMPLE, output), 130)
+            self.assertEqual(output.read_text(), "previous")
+            self.assertIn("사용자 중단", err.getvalue())
+
+    def test_publish_failure_reports_output_error_without_overwriting_or_leaking(self):
+        with tempfile.TemporaryDirectory() as temp:
+            output = Path(temp) / "dashboard.html"
+            output.write_text("previous")
+            out, err = StringIO(), StringIO()
+            with (
+                patch.object(Path, "replace", side_effect=PermissionError("HIDDEN")) as replace,
+                redirect_stdout(out),
+                redirect_stderr(err),
+            ):
+                self.assertEqual(dashboard.main(SAMPLE, output), 2)
+            self.assertIn("HTML 저장 실패", err.getvalue())
+            self.assertIn("출력 경로", err.getvalue())
+            self.assertNotIn("HIDDEN", err.getvalue())
+            self.assertNotIn("입력 형식", err.getvalue())
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(output.read_text(), "previous")
+            self.assertEqual(replace.call_count, 1)
+            self.assertEqual(list(Path(temp).iterdir()), [output])
+
     def test_report_link_matches_actual_output_from_subdirectory(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp).resolve()

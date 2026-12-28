@@ -465,16 +465,31 @@ def publish(path, html):
             staged.unlink(missing_ok=True)
 
 
+class PublicationError(Exception):
+    """Keep local output failures separate from invalid input."""
+
+
 def main(sample=FIXTURE, output=OUTPUT):
     def build(data):
         b = inputs.from_fixture(data)
         html = render(data, b)
         text = run.render_briefing(b)
-        publish(output, html)
-        return text + f"\n\nHTML · {output.resolve().as_uri()}"
+        try:
+            uri = output.resolve().as_uri()
+            publish(output, html)
+        except (OSError, RuntimeError, inputs.Incomplete) as exc:
+            raise PublicationError from exc
+        return text + f"\n\nHTML · {uri}"
 
-    result = run.execute(sample, inputs.read_data, build)
-    if result:
+    try:
+        result = run.execute(sample, inputs.read_data, build)
+    except PublicationError:
+        print(
+            "HTML 저장 실패 · 출력 경로와 쓰기 권한을 확인하세요. 이전 결과를 사용하지 마세요.",
+            file=sys.stderr,
+        )
+        return 2
+    if result == 2:
         try:
             publish(
                 output,
