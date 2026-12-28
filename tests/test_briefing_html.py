@@ -1,0 +1,224 @@
+import json
+import re
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from copy import deepcopy
+from io import StringIO
+from pathlib import Path
+
+from scripts import briefing_html as dashboard
+from scripts import briefing_inputs as inputs
+
+SAMPLE = Path(__file__).resolve().parents[1] / "examples/dashboard.json"
+
+
+def scenario(name):
+    data = json.loads(SAMPLE.read_bytes())
+    jira, github = data["jira"], data["github"]
+    tasks, prs = jira["tickets"], github["pull_requests"]
+    if name == "normal":
+        return data
+    data.pop("previous")
+    if name == "volume":
+        for number in range(100, 141):
+            tasks.append(dict(tasks[2], id=number))
+        for number in range(101, 116):
+            prs.append(dict(prs[0], number=number, ticket=100 + number % 5, risk="high"))
+    elif name == "incident":
+        tasks[-2].update(incident=True)
+    elif name == "decisions":
+        for number in range(101, 106):
+            tasks.append(dict(tasks[2], id=number, decision={"state": "pending"}))
+    elif name == "operations":
+        operational = tasks[-2]
+        for number in range(101, 111):
+            tasks.append(dict(operational, id=number))
+    elif name == "quiet":
+        for task in tasks:
+            task["state"] = "done"
+        for pr in prs:
+            pr["state"] = "merged"
+        jira["meetings"] = []
+    elif name == "failed":
+        github["complete"] = False
+    else:
+        raise ValueError(name)
+    jira["total"], github["total"] = len(tasks), len(prs)
+    return data
+
+
+class Dashboard(unittest.TestCase):
+    def page(self, name):
+        return dashboard.render(scenario(name))
+
+    def test_regular_day(self):
+        html = self.page("normal")
+        self.assertIn("2 / 8", html)
+        self.assertIn("실습 준비 완료", html)
+        self.assertIn("달성 주의", html)
+        self.assertIn("티켓 45 완료", html)
+        self.assertIn("PR #21 리뷰 요청", html)
+        self.assertIn("티켓 46 결정 대기", html)
+        self.assertIn("10:00", html)
+        self.assertIn("14:00", html)
+        self.assertEqual(re.findall('data-review="(\\d+)"', html), ["18", "21", "22"])
+        self.assertEqual(re.findall('data-decision="(\\d+)"', html), ["42", "46"])
+        self.assertEqual(html, self.page("normal"))
+
+    def test_fifty_tickets_twenty_prs(self):
+        html = self.page("volume")
+        self.assertEqual(len(set(re.findall('data-ticket="(\\d+)"', html))), 50)
+        self.assertEqual(len(set(re.findall('data-pull="(\\d+)"', html))), 20)
+        self.assertEqual(html.count('data-review="'), 18)
+        self.assertIn("높은 위험도 16건", html)
+
+    def test_incident_overrides_decisions(self):
+        html = self.page("incident")
+        self.assertIn('data-first="51"', html)
+        self.assertIn("긴급 장애", html)
+        self.assertEqual(html.count('data-decision="'), 2)
+
+    def test_seven_decisions(self):
+        html = self.page("decisions")
+        self.assertEqual(html.count('data-decision="'), 7)
+        self.assertIn("나머지 4건", html)
+        self.assertEqual(html.count('data-focus="'), 3)
+
+    def test_operational_surge_counts_a_dual_ticket_once(self):
+        html = self.page("operations")
+        self.assertEqual(html.count('data-ticket="52"'), 1)
+        self.assertEqual(html.count('class="ops"'), 12)
+        self.assertIn("2 / 8", html)
+        self.assertIn("운영과 중복 1건", html)
+
+    def test_quiet_day(self):
+        html = self.page("quiet")
+        self.assertIn("우선 조치 없음", html)
+        self.assertIn("8 / 8", html)
+        self.assertIn("목표 업무 완료", html)
+        self.assertIn("등록된 회의 없음", html)
+        self.assertNotIn('data-focus="', html)
+        self.assertNotIn("AI 제안", html)
+
+    def test_partial_failure_replaces_old_dashboard_and_stops(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            sample, page = root / "case.json", root / "dashboard.html"
+            for key in ("jira", "github"):
+                with self.subTest(key=key):
+                    page.write_text(self.page("normal"))
+                    data = scenario("normal")
+                    data[key]["complete"] = False
+                    sample.write_text(json.dumps(data))
+                    out, err = StringIO(), StringIO()
+                    with redirect_stdout(out), redirect_stderr(err):
+                        self.assertEqual(dashboard.main(sample, page), 2)
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn("조회 미완료", err.getvalue())
+                    html = page.read_text()
+                    self.assertIn("브리핑 중단", html)
+                    for stale in ("조회 완료", "PR #18", "우선 조치 없음", "티켓 42"):
+                        self.assertNotIn(stale, html)
+
+    def test_optional_evidence_is_not_invented(self):
+        html = dashboard.render(json.loads((SAMPLE.parent / "morning.json").read_bytes()))
+        for label in ("목표 미확인", "전날 자료 미확인", "일정 미확인"):
+            self.assertIn(label, html)
+        data = scenario("normal")
+        data["previous"]["github"]["complete"] = False
+        self.assertIn("전날 자료 미확인", dashboard.render(data))
+
+    def test_untrusted_strings_never_reach_the_document(self):
+        data = scenario("normal")
+        before = dashboard.render(data)
+        marker = "<script>alert(1)</script>"
+        data["jira"]["meetings"][0]["title"] = marker
+        data["jira"]["goal"]["notes"] = marker
+        data["jira"]["tickets"][0].update(title=marker, description=marker)
+        data["github"]["pull_requests"][0]["comments"] = [marker]
+        self.assertEqual(dashboard.render(data), before)
+        self.assertNotIn("<script", before)
+        self.assertNotIn("https://", before)
+
+    def test_changes_cover_blockers_review_release_and_departures(self):
+        data = scenario("normal")
+        data["jira"]["tickets"][0]["state"] = "done"
+        data["github"]["pull_requests"][0]["review"] = "done"
+        data["github"]["pull_requests"].pop()
+        data["github"]["total"] -= 1
+        html = dashboard.render(data)
+        for label in ("티켓 43 차단 해소", "PR #18 리뷰 대기 해제", "비교 범위에서 빠진 PR 1건"):
+            self.assertIn(label, html)
+        data["previous"]["jira"]["team"]["match"] = "any"
+        self.assertIn("전날 자료 미확인", dashboard.render(data))
+
+    def test_multiple_urgent_and_older_prs_do_not_disappear(self):
+        data = scenario("normal")
+        for task in data["jira"]["tickets"][:4]:
+            task.update(incident=True, state="active")
+        html = dashboard.render(data)
+        self.assertIn("긴급 장애 4건", html)
+        self.assertIn("PR #21", html.split('class="alertline"')[1].split("</p>")[0])
+        self.assertEqual(html.count('data-focus="'), 3)
+
+    def test_meetings_require_a_known_team_ticket_and_kst(self):
+        data = scenario("normal")
+        meetings = data["jira"]["meetings"]
+        meetings.append(dict(meetings[0], at="2026-06-16T19:00:00+09:00"))
+        self.assertNotIn("19:00", dashboard.render(data))
+        for fields in (dict(at="2026-06-15T10:00:00Z"), dict(ticket=12345)):
+            meetings[0].update(fields)
+            with self.assertRaises(inputs.Incomplete):
+                dashboard.render(data)
+            meetings[0] = scenario("normal")["jira"]["meetings"][0]
+
+    def test_report_does_not_write_through_output_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            original = Path(tmp) / "keep"
+            original.write_text("original")
+            output = Path(tmp) / "dashboard.html"
+            output.symlink_to(original)
+            with redirect_stderr(StringIO()), redirect_stdout(StringIO()):
+                self.assertEqual(dashboard.main(SAMPLE, output), 2)
+            self.assertEqual(original.read_text(), "original")
+
+    def test_missing_blocker_never_claims_resolution(self):
+        data = scenario("normal")
+        data["jira"]["tickets"].pop(0)
+        data["jira"]["total"] -= 1
+        data["jira"]["goal"]["tickets"].remove(42)
+        html = dashboard.render(data)
+        self.assertIn("선행 관계 미확인", html)
+        self.assertNotIn("티켓 43 차단 해소", html)
+
+    def test_excluded_pr_does_not_leak_through_previous_comparison(self):
+        data = scenario("normal")
+        for day in (data, data["previous"]):
+            day["jira"]["tickets"][2]["sprint"] = 7
+        data["github"]["pull_requests"][1].update(state="open", review="mine")
+        html = dashboard.render(data)
+        self.assertIn("PR #19 스프린트·운영 범위 밖", html)
+        self.assertNotIn("PR #19 리뷰 요청", html)
+
+    def test_high_risk_breaks_a_tie_between_two_blocking_reviews(self):
+        data = scenario("normal")
+        data["jira"]["tickets"][1]["blocked_by"] = [42, 47]
+        self.assertEqual(
+            re.findall('data-review="(\\d+)"', dashboard.render(data)), ["21", "18", "22"]
+        )
+
+    def test_invalid_and_mixed_data_stop(self):
+        for section, field, value in (
+            ("jira", "environment", "other"),
+            ("github", "as_of", "2026-06-14T09:00:00+09:00"),
+        ):
+            data = scenario("normal")
+            data[section][field] = value
+            with self.assertRaises(inputs.Incomplete):
+                dashboard.render(data)
+        data = scenario("normal")
+        data["jira"]["tickets"].append(deepcopy(data["jira"]["tickets"][0]))
+        data["jira"]["tickets"][-1]["incident"] = True
+        with self.assertRaisesRegex(inputs.Incomplete, "중복"):
+            dashboard.render(data)

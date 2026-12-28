@@ -3,6 +3,7 @@
 import sys
 import time
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -25,20 +26,43 @@ def workdays(start, today, holidays):
     return weeks * 5 + extra - sum(start < d <= today and d.weekday() < 5 for d in holidays)
 
 
+@dataclass(frozen=True)
+class Assessment:
+    action: tuple[int, date, str] | None
+    evidence: str
+    reviews: list[str]
+    signals: set[str]
+
+
+def review_priority(pr, blocking):
+    """A lower value means the review should be considered first."""
+    if blocking:
+        return 4
+    return 5 if pr.get("risk") == "high" else 6
+
+
 def summarize(ticket, tickets, outside_states, pulls, dependents, today, holidays):
     state = ticket["state"]
     done = state == "done"
     details = []
     # 우선순위, 기한, 문안. 같은 일은 가장 시급한 한 가지 행동만 제시한다.
     actions = []
+    signals: set[str] = set()
+    if ticket["incident"] and not done:
+        signals.add("incident")
+        details.append("긴급 장애")
+        actions.append((-1, today, "장애 영향과 복구 상황을 먼저 확인하세요."))
     decision = ticket.get("decision") or {}
     if not done and decision.get("state") == "pending":
+        signals.add("decision")
         deadline = decision["due"]
         details.append(f"결정 대기 · {deadline}까지" if deadline else "결정 대기 · 기한 미확인")
         question = "결정할 내용과 선택지 확인 필요"
         if decision.get("kind") == "review_first":
             impact = ", ".join(dependents) + " 일정" if dependents else "확인 필요"
             question = f"오늘 먼저 검토할까요?\n   선택  오늘 검토 / 일정 조정   영향  {impact}"
+        elif decision.get("kind") == "scope":
+            question = "배포 범위를 확정할까요? — 전체 반영 / 일부 보류"
         actions.append((0, deadline or date.max, question))
     if not done:
         blocked = state == "blocked"
@@ -50,14 +74,17 @@ def summarize(ticket, tickets, outside_states, pulls, dependents, today, holiday
                     details.append("차단 · 팀 밖 선행 업무 미완료")
                     blocked = True
             elif ref not in tickets:
+                signals.add("unknown_dependency")
                 details.append("선행 관계 미확인")
             elif tickets[ref]["state"] != "done":
                 details.append(f"차단 · 선행 티켓 {ref} 미완료")
                 blocked = True
         if blocked:
+            signals.add("blocked")
             actions.append((1, today, "차단 사유와 해소 일정을 확인하세요."))
         due = ticket["due"]
         if due is not None and due < today:
+            signals.add("late")
             details.append(f"지연 · 기한 {due}")
             actions.append(
                 (
@@ -72,6 +99,7 @@ def summarize(ticket, tickets, outside_states, pulls, dependents, today, holiday
     pending = any(pr["state"] in ("open", "draft") for pr in pulls)
     merged = any(pr["state"] == "merged" for pr in pulls)
     if (done and pending) or (state == "active" and merged and not pending):
+        signals.add("mismatch")
         details.append("불일치 후보 · " + ("완료 후 열린 PR" if done else "머지 후 진행 중"))
         actions.append((3, today, "남은 완료 조건을 확인하세요."))
     reviews = []
@@ -86,12 +114,10 @@ def summarize(ticket, tickets, outside_states, pulls, dependents, today, holiday
                 days = workdays(start, today, holidays)
                 if days:
                     status += f" · 리뷰 대기 {days}영업일"
-                    if dependents:
-                        priority, reason = 4, "후속 작업 대기"
-                    elif pr.get("risk") == "high":
-                        priority, reason = 5, "높은 위험도"
-                    else:
-                        priority, reason = 6, f"{days}영업일 대기"
+                    priority = review_priority(pr, dependents and not done)
+                    reason = {4: "후속 작업 대기", 5: "높은 위험도", 6: f"{days}영업일 대기"}[
+                        priority
+                    ]
                     actions.append((priority, start, f"PR #{pr['number']} 검토 · {reason}"))
                 else:
                     status += " · 오늘 리뷰 요청" if start == today else " · 리뷰 대기 1영업일 미만"
@@ -106,10 +132,11 @@ def summarize(ticket, tickets, outside_states, pulls, dependents, today, holiday
             last = max(history)
             days = workdays(last, today, holidays)
             if days >= 3:
+                signals.add("stale")
                 details.append(f"정체 후보 · {days}영업일 변화 없음")
                 actions.append((7, last, "계속 진행 중인지 확인하세요."))
     evidence = " · ".join(details) or inputs.TICKET_STATES[state]
-    return min(actions) if actions else None, "\n      ".join([evidence, *reviews])
+    return Assessment(min(actions) if actions else None, evidence, reviews, signals)
 
 
 def render(data):
@@ -117,12 +144,12 @@ def render(data):
     return render_briefing(inputs.from_fixture(data))
 
 
-def render_briefing(briefing: inputs.BriefingInputs):
+def analyze(briefing: inputs.BriefingInputs, *, include_completed=False):
     stamp = briefing.stamp
     tickets, linked = briefing.tickets, briefing.linked
     outside_states, holidays = briefing.outside_states, briefing.holidays
-    groups: dict[str, list[str]] = {"현재 스프린트": [], "운영": [], "분류 확인 필요": []}
-    actions = []
+    rows: dict[int, tuple[str, bool, Assessment]] = {}
+    exclusions: dict[str, list[str]] = {}
     dependents = defaultdict(list)
     skipped = {}
     for number, ticket in sorted(tickets.items()):
@@ -136,19 +163,18 @@ def render_briefing(briefing: inputs.BriefingInputs):
         if operations is False and not active:
             skipped[number] = "스프린트·운영 범위 밖"
             continue
-        if ticket["state"] == "done" and not any(pr["state"] in ("open", "draft") for pr in pulls):
+        if (
+            not include_completed
+            and ticket["state"] == "done"
+            and not any(pr["state"] in ("open", "draft") for pr in pulls)
+        ):
             skipped[number] = "완료된 업무"
             continue
         group = {True: "운영", False: "현재 스프린트", None: "분류 확인 필요"}[operations]
-        both = " (스프린트 포함)" if active and operations else ""
-        title = f"티켓 {number} {inputs.TOPICS.get(ticket['topic'], '주제 미확인')}"
-        action, evidence = summarize(
+        assessment = summarize(
             ticket, tickets, outside_states, pulls, dependents[number], stamp.date(), holidays
         )
-        if action:
-            priority, when, message = action
-            actions.append((priority, when, number, f"{title} — {message}"))
-        groups[group].append(f"  {title}{both}  |  {evidence}")
+        rows[number] = (group, active, assessment)
     for ref, pulls in linked.items():
         if ref in skipped:
             group, reason = "진행 범위 밖 연결", skipped[ref]
@@ -158,7 +184,26 @@ def render_briefing(briefing: inputs.BriefingInputs):
             group, reason = "분류 확인 필요", "연결 미확인"
         else:
             continue  # 이미 팀 업무의 상세 근거로 표시했다.
-        groups.setdefault(group, []).extend(f"  PR #{pr['number']} {reason}" for pr in pulls)
+        exclusions.setdefault(group, []).extend(f"  PR #{pr['number']} {reason}" for pr in pulls)
+    return rows, exclusions, dependents
+
+
+def render_briefing(briefing: inputs.BriefingInputs):
+    rows, exclusions, _ = analyze(briefing)
+    stamp, tickets = briefing.stamp, briefing.tickets
+    groups: dict[str, list[str]] = {"현재 스프린트": [], "운영": [], "분류 확인 필요": []}
+    actions = []
+    for number, (group, active, result) in rows.items():
+        ticket = tickets[number]
+        both = " (스프린트 포함)" if active and ticket["operations"] else ""
+        title = f"티켓 {number} {inputs.TOPICS.get(ticket['topic'], '주제 미확인')}"
+        if result.action:
+            priority, when, message = result.action
+            actions.append((priority, when, number, f"{title} — {message}"))
+        evidence = "\n      ".join([result.evidence, *result.reviews])
+        groups[group].append(f"  {title}{both}  |  {evidence}")
+    for group, messages in exclusions.items():
+        groups.setdefault(group, []).extend(messages)
     lines = [
         f"아침 브리핑  ·  {stamp:%Y-%m-%d %H:%M} KST  ·  가상 자료 / 읽기 전용",
         f"조회 완료  Jira {briefing.jira_total}건 · GitHub PR {briefing.github_total}건 · 팀 조건 일치 {len(tickets)}건",
@@ -187,19 +232,23 @@ def main(args):
     elif args:
         print("사용법  python3 -B scripts/run.py [--fixture 가상자료.json]")
         return 0 if args == ["--help"] else 2
+    return execute(path, inputs.read_fixture, render_briefing)
+
+
+def execute(path, read, render_output):
     retries = 0
     waits = (10, 30)
     try:
         while True:
             try:
-                briefing = inputs.read_fixture(path)
+                briefing = read(path)
                 break
             except (TimeoutError, BlockingIOError):
                 if retries == len(waits):
                     raise Incomplete("가상 자료 읽기 시간 초과") from None
                 time.sleep(waits[retries])
                 retries += 1
-        output = render_briefing(briefing)
+        output = render_output(briefing)
         if retries:
             print(f"가상 자료 조회 복구 · 재시도 {retries}회", file=sys.stderr)
         print(output)
