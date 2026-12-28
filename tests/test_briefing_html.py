@@ -2,7 +2,7 @@ import json
 import re
 import tempfile
 import unittest
-from contextlib import redirect_stderr, redirect_stdout
+from contextlib import chdir, redirect_stderr, redirect_stdout
 from copy import deepcopy
 from io import StringIO
 from pathlib import Path
@@ -49,6 +49,45 @@ def scenario(name):
 
 
 class Dashboard(unittest.TestCase):
+    def test_report_link_matches_actual_output_from_subdirectory(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp).resolve()
+            child = root / "subdir"
+            child.mkdir()
+            output = root / "보고서 (예시) #1.html"
+            out = StringIO()
+            with chdir(child), redirect_stdout(out):
+                self.assertEqual(dashboard.main(SAMPLE, output), 0)
+            self.assertTrue(output.is_file())
+            self.assertEqual(out.getvalue().splitlines()[-1], f"HTML · {output.as_uri()}")
+
+    def test_text_and_dashboard_explain_different_completed_ticket_counts(self):
+        sample = scenario("normal")
+        for extra_open, expected in ((False, 7), (True, 8)):
+            if extra_open:
+                sample["github"]["pull_requests"][2]["ticket"] = 45
+            with self.subTest(extra_open=extra_open):
+                text = dashboard.run.render(sample)
+                self.assertIn("팀 조건 일치 9건", text)
+                self.assertIn(f"텍스트 목록 {expected}건", text)
+                self.assertIn("열린 PR이나 초안이 없는 완료 업무 제외", text)
+                self.assertIn("HTML 목록 9건 · 완료 포함", dashboard.render(sample))
+
+    def test_existing_review_entering_sprint_is_not_a_new_request(self):
+        data = scenario("normal")
+        data["previous"]["jira"]["tickets"][2]["sprint"] = 7
+        for day in (data, data["previous"]):
+            day["github"]["pull_requests"][1].update(
+                state="open", review="mine", requested="2026-06-12"
+            )
+        html = dashboard.render(data)
+        self.assertNotIn("PR #19 리뷰 요청", html)
+        self.assertIn('data-review="19"', html)
+        self.assertIn("티켓 44 비교 범위에 추가", html)
+        self.assertNotIn("비교 범위에서 빠진 PR", html)
+        data["previous"]["github"]["pull_requests"][1]["review"] = "other"
+        self.assertIn("PR #19 리뷰 요청", dashboard.render(data))
+
     def page(self, name):
         return dashboard.render(scenario(name))
 

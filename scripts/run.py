@@ -207,6 +207,7 @@ def render_briefing(briefing: inputs.BriefingInputs):
     lines = [
         f"아침 브리핑  ·  {stamp:%Y-%m-%d %H:%M} KST  ·  가상 자료 / 읽기 전용",
         f"조회 완료  Jira {briefing.jira_total}건 · GitHub PR {briefing.github_total}건 · 팀 조건 일치 {len(tickets)}건",
+        f"텍스트 목록 {len(rows)}건 · 열린 PR이나 초안이 없는 완료 업무 제외",
         "",
         "오늘 먼저 볼 일",
     ]

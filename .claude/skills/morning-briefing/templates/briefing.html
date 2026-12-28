@@ -124,6 +124,7 @@ body{background:#fff;font-size:10pt}.wrap{width:100%}.mast{padding:2mm 0 4mm;fle
 .panel h2{display:flex;align-items:center;gap:.54rem;font-size:1.18rem;margin-bottom:.76rem}
 .count{font-size:.81rem;color:var(--green);background:#e4f3ed;padding:.12rem .52rem;border-radius:1rem;letter-spacing:0}
 .panel .sub,.desc,.info{color:var(--muted);font-size:.83rem;line-height:1.55}
+.list-scope{margin:0 0 .6rem}
 .panel .sub{margin-left:auto;text-align:right;letter-spacing:0;font-weight:550}
 .entry{display:grid;grid-template-columns:auto 1fr;gap:.65rem;align-items:baseline;border-top:1px solid #e6ece9;padding:.63rem 0;line-height:1.45}
 .entry:last-child{padding-bottom:0}
@@ -227,9 +228,10 @@ $alert
 <input class="sr" name="group" type="radio" id="ops">
 $unknown_input
 <div class="toolbar">
-<div class="sectionTitle"><h2 id="list-title">업무 현황</h2><small>완료 포함 · 행을 펼쳐 근거 확인</small></div>
+<div class="sectionTitle"><h2 id="list-title">업무 현황</h2><small>행을 펼쳐 근거 확인</small></div>
 <div class="picker"><label for="all">전체 <b>$total</b></label><label for="sprint">스프린트 <b>$sprint_count</b></label><label for="ops">운영 <b>$ops_count</b></label>$unknown_tab</div>
 </div>
+<p class="info list-scope">HTML 목록 $total건 · 완료 포함 · 텍스트는 열린 PR이나 초안이 없는 완료 업무 제외</p>
 <div class="rows">
 <div class="grid fields" aria-hidden="true"><span>티켓 · 업무</span><span>상태</span><span>판단 근거</span><span>연결된 PR</span><span></span></div>
 $rows

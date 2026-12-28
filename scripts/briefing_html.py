@@ -320,13 +320,20 @@ def changes(data, b, rows):
     if lost:
         jira.append(f"비교 범위에서 빠진 티켓 {lost}건")
 
-    def pulls(snapshot, visible):
-        return {p["number"]: p for n, prs in snapshot.linked.items() if n in visible for p in prs}
+    def pulls(snapshot, visible=None):
+        return {
+            p["number"]: p
+            for n, prs in snapshot.linked.items()
+            if visible is None or n in visible
+            for p in prs
+        }
 
     def mine(pr):
         return pr.get("state") == "open" and pr.get("review") == "mine"
 
-    previous_prs, current = pulls(old, prior), pulls(b, now)
+    # A change in sprint membership is not itself a change in review assignment.
+    previous_prs = pulls(old)
+    current = pulls(b, now)
     for n, p in sorted(current.items()):
         before = previous_prs.get(n, {})
         delta = []
@@ -338,7 +345,7 @@ def changes(data, b, rows):
             delta.append("검사 " + inputs.CHECKS.get(p["checks"], "미확인"))
         if delta:
             github.append(f"PR #{n} " + " · ".join(delta))
-    lost = len(previous_prs.keys() - current.keys())
+    lost = len(pulls(old, prior).keys() - current.keys())
     if lost:
         github.append(f"비교 범위에서 빠진 PR {lost}건")
 
@@ -464,7 +471,7 @@ def main(sample=FIXTURE, output=OUTPUT):
         html = render(data, b)
         text = run.render_briefing(b)
         publish(output, html)
-        return text + "\n\nHTML · .review-local/morning-briefing.html"
+        return text + f"\n\nHTML · {output.resolve().as_uri()}"
 
     result = run.execute(sample, inputs.read_data, build)
     if result:
