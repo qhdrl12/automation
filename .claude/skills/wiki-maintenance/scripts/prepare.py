@@ -58,7 +58,7 @@ def prepare(d):
         before = text(t["documented"])
         after = text(t["observed"])
         require(type(t["approved"]) is bool)
-        proof = key(t["evidence"]) if t.get("evidence") else None
+        proof = key(t["evidence"]) if t["evidence"] is not None else None
         if before == after:
             status = "일치"
         elif not proof or not t["approved"]:

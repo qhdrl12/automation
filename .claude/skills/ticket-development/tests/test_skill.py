@@ -11,7 +11,7 @@ SCRIPT = ROOT / "scripts" / "prepare.py"
 
 class Skill(unittest.TestCase):
     def setUp(self):
-        self.d = json.loads((ROOT / "assets/examples/demo.json").read_text())
+        self.d = json.loads((ROOT / "assets/examples/demo.json").read_text(encoding="utf-8"))
 
     def invoke(self, data=None, *, raw=None, mode="--local", fail=False):
         with tempfile.TemporaryDirectory() as tmp:
@@ -25,10 +25,10 @@ class Skill(unittest.TestCase):
                 path.write_text(raw if raw is not None else json.dumps(data), encoding="utf-8")
             before = set(home.rglob("*"))
             output = subprocess.run(
-                [sys.executable, "-IB", str(target), mode],
+                [sys.executable, "-IB", "-X", "utf8", str(target), mode],
                 cwd=home.parent,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
                 timeout=6,
             )
             self.assertEqual(set(home.rglob("*")), before)
@@ -44,7 +44,9 @@ class Skill(unittest.TestCase):
 
     def test_demo(self):
         text = subprocess.check_output(
-            [sys.executable, "-IB", str(SCRIPT), "--demo"], cwd=ROOT.parent, text=True
+            [sys.executable, "-IB", "-X", "utf8", str(SCRIPT), "--demo"],
+            cwd=ROOT.parent,
+            encoding="utf-8",
         )
         self.assertIn("가상 예시", text)
         for word in ["DEMO-61", "C1", "C2", "중간"]:
@@ -93,3 +95,19 @@ class Skill(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 self.d["acceptance"][0]["id"] = prefix + "HIDDEN" * 4
                 self.invoke(self.d, fail=True)
+
+    def test_invalid_risk_does_not_produce_questions(self):
+        invalid: tuple[object, ...] = ("urgent", "", None, False, 0, [], {})
+        for risk in invalid:
+            with self.subTest(risk=risk):
+                self.d["risk"] = risk
+                self.invoke(self.d, fail=True)
+
+    def test_omitted_risk_requests_clarification(self):
+        del self.d["risk"]
+        out = self.invoke(self.d)
+        self.assertIn("착수 보류", out)
+        self.assertIn("위험도", out)
+        self.assertNotIn("기본 항목 충족", out)
+        self.d["risk"] = "high"
+        self.assertIn("고위험 · 사람 판단 필요", self.invoke(self.d))

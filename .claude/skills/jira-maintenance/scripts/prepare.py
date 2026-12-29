@@ -88,8 +88,6 @@ def prepare(d):
         else:
             if refs or state == "blocked":
                 reasons.append("차단 · " + (", ".join(refs) or "원인 미확인"))
-            if deadline and deadline < today:
-                reasons.append("기한 초과 " + str(deadline))
             if "merged" in states and not pending:
                 reasons.append("병합 후 잔여 조건 확인")
             if not t["acceptance"]:
@@ -105,7 +103,14 @@ def prepare(d):
                     age -= sum(changed < x <= today and x.weekday() < 5 for x in off)
                     if age >= 3:
                         reasons.append(f"정체 후보 {age}영업일")
-        if reasons:
+        overdue = state != "done" and deadline is not None and deadline < today
+        if reasons or overdue:
+            label = "기한 초과" if overdue else "기한"
+            reasons.append(f"{label} {deadline or '미확인'}")
+            if t["acceptance"]:
+                reasons.append(f"완료 조건 {len(t['acceptance'])}개")
+            elif state == "done":
+                reasons.append("완료 조건 미확인")
             if linked:
                 reasons.append(", ".join(f"PR #{n} {linked[n]}" for n in sorted(linked)))
             issues.append(f"{k} [{state}] · " + " / ".join(reasons))

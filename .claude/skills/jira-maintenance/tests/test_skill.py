@@ -11,7 +11,7 @@ SCRIPT = ROOT / "scripts" / "prepare.py"
 
 class Skill(unittest.TestCase):
     def setUp(self):
-        self.d = json.loads((ROOT / "assets/examples/demo.json").read_text())
+        self.d = json.loads((ROOT / "assets/examples/demo.json").read_text(encoding="utf-8"))
 
     def invoke(self, data=None, *, raw=None, mode="--local", fail=False):
         with tempfile.TemporaryDirectory() as tmp:
@@ -25,10 +25,10 @@ class Skill(unittest.TestCase):
                 path.write_text(raw if raw is not None else json.dumps(data), encoding="utf-8")
             before = set(home.rglob("*"))
             output = subprocess.run(
-                [sys.executable, "-IB", str(target), mode],
+                [sys.executable, "-IB", "-X", "utf8", str(target), mode],
                 cwd=home.parent,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
                 timeout=6,
             )
             self.assertEqual(set(home.rglob("*")), before)
@@ -44,7 +44,9 @@ class Skill(unittest.TestCase):
 
     def test_demo(self):
         text = subprocess.check_output(
-            [sys.executable, "-IB", str(SCRIPT), "--demo"], cwd=ROOT.parent, text=True
+            [sys.executable, "-IB", "-X", "utf8", str(SCRIPT), "--demo"],
+            cwd=ROOT.parent,
+            encoding="utf-8",
         )
         self.assertIn("가상 예시", text)
         for word in ["DEMO-42", "병합", "DEMO-43", "3영업일"]:
@@ -102,3 +104,31 @@ class Skill(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 self.d["tickets"][0]["id"] = prefix + "HIDDEN" * 4
                 self.invoke(self.d, fail=True)
+
+    def test_deadline_and_criteria_are_distinct_evidence(self):
+        ticket = self.d["tickets"][1]
+        ticket["acceptance"] = ["HIDDEN"]
+        for due in (None, "2026-06-16", "2026-06-15", "2026-06-14"):
+            with self.subTest(due=due):
+                ticket["due"] = due
+                out = self.invoke(self.d)
+                line = next(row for row in out.splitlines() if row.startswith(ticket["id"]))
+                label = "기한 초과" if due and due < self.d["as_of"] else "기한"
+                self.assertIn(f"{label} {due or '미확인'}", line)
+                self.assertIn("완료 조건 1개", line)
+                self.assertNotIn("HIDDEN", out)
+                self.assertIn("차단 · DEMO-42", line)
+        ticket.update(state="done", due=None, acceptance=[], prs=[{"number": 21, "state": "open"}])
+        line = self.invoke(self.d).splitlines()[-1]
+        self.assertIn("기한 미확인", line)
+        self.assertIn("완료 조건 미확인", line)
+
+    def test_deadline_alone_flags_only_overdue_unfinished_work(self):
+        ticket = self.d["tickets"][1]
+        self.d["tickets"] = [ticket]
+        ticket.update(state="planned", blocked_by=[], due="2026-06-16")
+        self.assertIn("확인 대상 0건", self.invoke(self.d))
+        ticket["due"] = "2026-06-14"
+        self.assertIn("기한 초과 2026-06-14", self.invoke(self.d))
+        ticket["state"] = "done"
+        self.assertIn("확인 대상 0건", self.invoke(self.d))

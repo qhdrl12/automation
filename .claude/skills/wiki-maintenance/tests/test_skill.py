@@ -11,7 +11,7 @@ SCRIPT = ROOT / "scripts" / "prepare.py"
 
 class Skill(unittest.TestCase):
     def setUp(self):
-        self.d = json.loads((ROOT / "assets/examples/demo.json").read_text())
+        self.d = json.loads((ROOT / "assets/examples/demo.json").read_text(encoding="utf-8"))
 
     def invoke(self, data=None, *, raw=None, mode="--local", fail=False):
         with tempfile.TemporaryDirectory() as tmp:
@@ -25,10 +25,10 @@ class Skill(unittest.TestCase):
                 path.write_text(raw if raw is not None else json.dumps(data), encoding="utf-8")
             before = set(home.rglob("*"))
             output = subprocess.run(
-                [sys.executable, "-IB", str(target), mode],
+                [sys.executable, "-IB", "-X", "utf8", str(target), mode],
                 cwd=home.parent,
                 capture_output=True,
-                text=True,
+                encoding="utf-8",
                 timeout=6,
             )
             self.assertEqual(set(home.rglob("*")), before)
@@ -44,7 +44,9 @@ class Skill(unittest.TestCase):
 
     def test_demo(self):
         text = subprocess.check_output(
-            [sys.executable, "-IB", str(SCRIPT), "--demo"], cwd=ROOT.parent, text=True
+            [sys.executable, "-IB", "-X", "utf8", str(SCRIPT), "--demo"],
+            cwd=ROOT.parent,
+            encoding="utf-8",
         )
         self.assertIn("가상 예시", text)
         for word in ["GUIDE-2", "DEMO-61", "F2", "보류"]:
@@ -92,3 +94,13 @@ class Skill(unittest.TestCase):
             with self.subTest(prefix=prefix):
                 self.d["facts"][0]["id"] = prefix + "HIDDEN" * 4
                 self.invoke(self.d, fail=True)
+
+    def test_only_explicit_null_means_unknown_evidence(self):
+        fact = self.d["facts"][0]
+        invalid: tuple[object, ...] = (False, 0, "", [], {})
+        for value in invalid:
+            with self.subTest(value=value):
+                fact["evidence"] = value
+                self.invoke(self.d, fail=True)
+        del fact["evidence"]
+        self.invoke(self.d, fail=True)

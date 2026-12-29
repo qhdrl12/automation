@@ -60,11 +60,12 @@ def prepare(d):
             missing.append(label)
         else:
             facts.append(label + " · " + text(d[k]))
-    risk = {"low": "낮음", "medium": "중간", "high": "높음"}.get(d.get("risk"))
-    if not risk:
+    risk_labels = {"low": "낮음", "medium": "중간", "high": "높음"}
+    if "risk" not in d:
         missing.append("위험도")
     else:
-        facts.append("위험도 · " + risk)
+        require(d["risk"] in risk_labels)
+        facts.append("위험도 · " + risk_labels[d["risk"]])
 
     def table(k):
         return {x["id"]: text(x["note"]) for x in records(d.get(k, []))}
@@ -86,7 +87,10 @@ def prepare(d):
     if missing:
         return facts[0] + " · 보완 필요 · 착수 보류\n" + ", ".join(missing)
     return "\n".join(
-        ["고위험 · 사람 판단 필요" if risk == "높음" else "기본 항목 충족 · 초안 검토 필요", *facts]
+        [
+            "고위험 · 사람 판단 필요" if d["risk"] == "high" else "기본 항목 충족 · 초안 검토 필요",
+            *facts,
+        ]
     )
 
 
