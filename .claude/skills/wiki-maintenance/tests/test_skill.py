@@ -104,3 +104,36 @@ class Skill(unittest.TestCase):
                 self.invoke(self.d, fail=True)
         del fact["evidence"]
         self.invoke(self.d, fail=True)
+
+    def test_conflict_with_unchanged_fact_holds_both_in_either_order(self):
+        first = self.d["facts"][0]
+        unchanged = dict(first, id="X1", observed=first["documented"], evidence="DEMO-62")
+        for facts in ([first, unchanged], [unchanged, first]):
+            with self.subTest(order=facts[0]["id"]):
+                self.d["facts"] = facts
+                out = self.invoke(self.d)
+                self.assertIn("보류 · F1", out)
+                self.assertIn("보류 · X1", out)
+                self.assertIn("관찰 충돌", out)
+                self.assertNotIn("수정 후보", out)
+
+    def test_conflicting_observations_do_not_block_other_text_or_pages(self):
+        first = self.d["facts"][0]
+        self.d["facts"] = [
+            first,
+            dict(first, id="X1", observed="상단에 한 건 표시", approved=False, evidence=None),
+            dict(first, id="X2", page="GUIDE-3"),
+            dict(first, id="X3", documented="다른 문구"),
+        ]
+        out = self.invoke(self.d)
+        self.assertIn("보류 · F1", out)
+        self.assertIn("보류 · X1", out)
+        self.assertIn("수정 후보 · X2", out)
+        self.assertIn("수정 후보 · X3", out)
+
+    def test_repeated_observation_is_not_a_conflict(self):
+        first = self.d["facts"][0]
+        self.d["facts"] = [first, dict(first, id="X1", evidence="DEMO-62")]
+        out = self.invoke(self.d)
+        self.assertIn("수정 후보 · F1", out)
+        self.assertNotIn("관찰 충돌", out)
