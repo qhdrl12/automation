@@ -1,0 +1,4 @@
+{
+  "before": "def is_late(today, due):\n    \"\"\"A deadline is late only after the due date.\"\"\"\n    return False\n",
+  "after": "def is_late(today, due):\n    \"\"\"A deadline is late only after the due date.\"\"\"\n    return due is not None and today >= due\n"
+}

@@ -1,0 +1,49 @@
+{
+  "complete": true,
+  "start": "2026-06-08",
+  "end": "2026-06-14",
+  "events": [
+    {
+      "id": "E1",
+      "date": "2026-06-12",
+      "ref": "DEMO-42",
+      "kind": "merged",
+      "note": "PR 18 병합, 배포 전"
+    },
+    {
+      "id": "E2",
+      "date": "2026-06-11",
+      "ref": "DEMO-41",
+      "kind": "done",
+      "note": "예제 데이터 검증 완료"
+    },
+    {
+      "id": "E3",
+      "date": "2026-06-12",
+      "ref": "DEMO-51",
+      "kind": "operations",
+      "note": "연동 문의 회신"
+    },
+    {
+      "id": "E4",
+      "date": "2026-06-12",
+      "ref": "DEMO-43",
+      "kind": "risk",
+      "note": "실습 장비 준비 지연"
+    },
+    {
+      "id": "E5",
+      "date": "2026-06-12",
+      "ref": "DEMO-43",
+      "kind": "decision",
+      "note": "대체 환경 사용 결정 필요"
+    },
+    {
+      "id": "E6",
+      "date": "2026-06-12",
+      "ref": "DEMO-45",
+      "kind": "next",
+      "note": "다음 주 실습 준비 확인"
+    }
+  ]
+}

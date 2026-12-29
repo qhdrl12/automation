@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="ko"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>9개의 업무 스킬 · 스킬 목록</title>
+<style>
+:root{--deep:#0e303f;--ink:#143541;--mid:#4d646b;--sea:#08695f;--line:#d2ded9;--paper:#f3f6f3;--tint:#e2f2ec;--warm:#90411c}
+*{box-sizing:border-box}body,h1,h2,h3,p,ul,ol,pre{margin:0}body{background:var(--paper);color:var(--ink);font:16px/1.65 "Pretendard","Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;letter-spacing:-.018em;font-variant-numeric:tabular-nums;word-break:keep-all;overflow-wrap:anywhere}
+main{width:min(92%,1090px);margin:auto}header,footer,.brand,.links,.row{display:flex;align-items:center}header,footer{justify-content:space-between;gap:.6rem;flex-wrap:wrap;padding:1.1rem 0}.brand{gap:.65rem;font-weight:750;font-size:1.13rem}.brand svg{width:34px}
+header small,footer,.sub{color:var(--mid);font-size:.86rem}
+h1,h2,h3{line-height:1.33;letter-spacing:-.045em}h1{font-size:clamp(2rem,3.8vw,2.85rem)}h2{font-size:1.54rem;margin-bottom:.55rem}h3{font-size:1.1rem}a{color:var(--sea);text-underline-offset:3px}a:focus-visible,summary:focus-visible{outline:3px solid #c68830;outline-offset:3px}a:hover,summary:hover{text-decoration:underline}
+code,pre{font: .88em/1.56 "SFMono-Regular",Menlo,Consolas,monospace;letter-spacing:-.025em}
+code{background:#edf2f1;padding:.1em .26em;border-radius:3px}
+.hero{position:relative;background:var(--deep);color:white;border-radius:16px;overflow:hidden}
+.sunrise{position:absolute;right:0;top:0;height:100%;width:48%;mask-image:linear-gradient(90deg,transparent,black 30%)}
+.copy{position:relative;z-index:1;padding:2rem 2.25rem;max-width:70%}
+.tag{color:#ffd09c;font-size:.89rem;font-weight:680;margin-bottom:.55rem}.copy p{max-width:33em;margin:.72rem 0 1.12rem;color:#e0efef}
+.links{gap:.6rem 1rem;flex-wrap:wrap}.copy a{font-size:.91rem;color:#fff;font-weight:650}.copy a:first-child{background:#abead4;color:var(--deep);border-radius:8px;text-decoration:none;padding:.52rem 1rem}.copy a:first-child:hover{background:#d1ffed}
+section{background:white;border:1px solid var(--line);margin:1.15rem 0 0;padding:1.65rem 2rem;border-radius:14px}
+.eyebrow{font-size:.79rem;letter-spacing:.055em;color:var(--sea);font-weight:740;margin-bottom:.4rem}
+ol{list-style:none;padding:0;counter-reset:step}.row{counter-increment:step;gap:1rem;padding:1rem 0;align-items:baseline}.row+.row{border-top:1px solid var(--line)}
+.row:before{content:counter(step);font-weight:720;color:var(--sea);background:var(--tint);border-radius:50%;width:1.9rem;line-height:1.9rem;text-align:center;flex-shrink:0}.row>div{flex:1;min-width:0}
+.row p, .cols p{font-size:.95rem;color:var(--mid);margin-top:.28rem}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#102f3c;color:#ecfffb;padding:.82rem 1.13rem;border-radius:7px;margin:.66rem 0;user-select:all}
+.note{background:#fff1e4;border-left:3px solid #de8547;color:#6a341c;padding:.9rem 1.1rem;font-size:.94rem}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;padding:1.05rem 0;margin:1rem 0;border-block:1px solid var(--line)}
+.stats div{padding-left:1rem;border-left:1px solid var(--line)}.stats div:first-child{border:none;padding-left:0}
+.stats span{display:block;color:var(--mid);font-size:.84rem}.stats b{font-size:1.46rem;letter-spacing:-.045em}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:.7rem}
+.tiles a{background:#f6f9f7;color:var(--ink);border-radius:9px;text-decoration:none;position:relative;display:block;padding:.8rem 2.1rem .8rem 1rem;border:1px solid #dce7e1}
+.tiles a:hover{background:var(--tint);border-color:#6cb8a6}.tiles a:after{content:"↗";position:absolute;right:.9rem;top:1.2rem;color:var(--sea);font-size:1.1rem}
+.tiles a small{display:block;color:var(--mid);font-size:.84rem;margin-top:.12rem}
+.tiles a:last-child{background:#fff4eb;color:var(--warm)}
+.cols{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem 1.8rem;margin:1.1rem 0}
+.cols h3{font-size:1.03rem}
+details{margin:1.1rem 0 .3rem;border-top:1px solid var(--line);padding-top:.85rem}
+summary{cursor:pointer;color:var(--sea);font-weight:680}
+details p{padding-top:.6rem}.prompt{font:inherit;font-size:.92rem;line-height:1.7;letter-spacing:-.012em;background:#e9f5f0;color:#133d37}
+footer{padding-bottom:2rem}footer span{max-width:80%}
+@media(max-width:850px){.copy{max-width:78%;padding:1.6rem}.copy p{max-width:86%}.tiles{grid-template-columns:repeat(2,1fr)}section{padding:1.35rem}}
+@media(max-width:615px){.sunrise{width:72%;height:135px;mask-image:linear-gradient(90deg,transparent,black 55%),linear-gradient(black 20%,transparent);mask-composite:intersect;opacity:.73}.copy{max-width:none;padding:1.25rem}.copy h1{font-size:1.78rem;max-width:6.35em;text-wrap:balance}.copy p{max-width:none;font-size:.92rem}.tag{font-size:.77rem}
+section{padding:1.05rem;margin-top:.85rem}.stats{grid-template-columns:1fr 1fr}.stats div:nth-child(3){border:0;padding-left:0}.cols,.tiles{grid-template-columns:1fr}
+h2{font-size:1.34rem}.row{gap:.58rem}.row:before{font-size:.9rem;line-height:1.46rem;width:1.46rem}.row p{font-size:.9rem}pre{font-size:.77rem;padding:.72rem}.brand{font-size:1rem}header{padding:.7rem 0}footer span{max-width:100%}}
+@media print{*{print-color-adjust:exact;-webkit-print-color-adjust:exact}body{background:white;font-size:10pt}main{width:100%}section{break-inside:avoid;padding:4mm}.row{padding:2mm 0}h1{font-size:20pt}h2{font-size:15pt}.copy{padding:5mm}.tiles{grid-template-columns:repeat(3,1fr)}details::details-content{display:block;content-visibility:visible}}
+
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1.25rem}.block{padding:1.1rem 1.25rem;border-top:3px solid #147268;background:#edf6f1}.block:nth-child(2){background:#f0f4f9;border-color:#40618b}.block h3{font-size:1.19rem}.block p{font-size:.92rem;color:var(--mid);margin-top:.55rem}.block a{font-size:.9rem}.block pre{font-size:.85rem;padding:.65rem .8rem}.lite{font-size:.86rem;margin-top:.75rem}
+nav{display:flex;flex-wrap:wrap;align-items:center;gap:.48rem 1.5rem;margin:1.05rem 0 -.2rem;font-size:.93rem}
+nav a{font-weight:680;text-decoration:none}
+@media(max-width:700px){.duo{grid-template-columns:1fr}.block{padding:1rem}.copy h1{max-width:8em}.copy p{max-width:none}nav{gap:.42rem .9rem}}
+
+.cards{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:1rem;margin-top:1rem}
+.card{display:flex;flex-direction:column;min-width:0;padding:1.08rem;border:1px solid #d2e2dc;border-top:3px solid #167061;background:#fff;border-radius:5px}
+.card.flow{border-top-color:#b46731}.card.dev{border-top-color:#335e8d}
+.card small{font-weight:650;font-size:.79rem;color:#096759}.card.flow small{color:#8a491e}.card.dev small{color:#2d588a}
+.card h3{font-size:1.15rem;margin-top:.35rem}
+.card p{font-size:.91rem;color:var(--mid);margin:.45rem 0 .8rem}
+.card pre{font-size:.8rem;margin:auto 0 .7rem;padding:.55rem .65rem}
+.card .links{gap:.2rem .8rem;font-size:.83rem;font-weight:660}
+#catalog{border:none;padding:0;background:none}
+code{overflow-wrap:anywhere}.prompt{user-select:text}
+.filters{border:0;margin:0;padding:0;min-width:0}
+.filters legend{font-weight:730;font-size:1.4rem;margin-bottom:.7rem}
+.filters>input{position:absolute;opacity:0;width:1px;height:1px}
+.filters>label{display:inline-block;padding:.38rem .93rem;margin:.12rem .15rem .12rem 0;cursor:pointer;font-size:.91rem;font-weight:640;border:1px solid #c6d3d2;border-radius:6px;background:white}
+.filters>input:checked+label{background:#155c52;color:white;border-color:#155c52}
+.filters>input:focus-visible+label{outline:3px solid #c77230;outline-offset:2px}
+#daily:checked~.cards .card:not(.daily),#dev:checked~.cards .card:not(.dev),#flow:checked~.cards .card:not(.flow){display:none}
+@media(max-width:975px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.cards{grid-template-columns:1fr}.filters>label{padding:.34rem .65rem;font-size:.84rem}.card p{margin-bottom:.56rem}}
+@media print{.cards{grid-template-columns:repeat(2,1fr)}#catalog .cards .card{display:flex!important;break-inside:avoid}#catalog{break-inside:auto}.filters>label{display:none} }
+</style>
+</head>
+<body><main>
+<header id="top"><div class="brand"><svg width="37" height="36" viewBox="0 0 40 36" aria-hidden="true"><path d="M8 23a12 12 0 0 1 24 0" fill="#ed8540"/><path d="M20 2v5M6 8l3 3m25-3-3 3M1 17l4 1m34-1-4 1" stroke="#db6e27" stroke-width="2.3" stroke-linecap="round"/><path d="M3 24h34M9 29h22m-16 5h10" stroke="#154956" stroke-linecap="round" stroke-width="2.5"/></svg>업무 스킬 모음　/　실행 안내</div><small>Claude Code · Python 3.11+</small></header>
+<div class="hero"><svg class="sunrise" aria-hidden="true" viewBox="0 0 620 260" preserveAspectRatio="xMaxYMid slice" xmlns="http://www.w3.org/2000/svg">
+<defs>
+<linearGradient id="sky" x2="0" y2="1"><stop stop-color="#173e54"/><stop offset=".36" stop-color="#416977"/><stop offset=".67" stop-color="#eda16b"/><stop offset=".84" stop-color="#f9d294"/></linearGradient>
+<radialGradient id="glow"><stop stop-color="#ffe197" stop-opacity=".75"/><stop offset=".5" stop-color="#ffb678" stop-opacity=".23"/><stop offset="1" stop-color="#ffad73" stop-opacity="0"/></radialGradient>
+<linearGradient id="fade"><stop stop-color="#0e303f"/><stop offset=".22" stop-color="#0e303f" stop-opacity=".95"/><stop offset=".53" stop-color="#0e303f" stop-opacity=".28"/><stop offset=".74" stop-color="#0e303f" stop-opacity="0"/></linearGradient>
+<linearGradient id="orb" x2="0" y2="1"><stop stop-color="#fff7cd"/><stop offset="1" stop-color="#ffcf80"/></linearGradient>
+<linearGradient id="ridge"><stop stop-color="#26535f"/><stop offset="1" stop-color="#367777"/></linearGradient>
+</defs>
+<path fill="url(#sky)" d="M0 0H620V260H0z"/>
+<ellipse cx="434" cy="154" rx="217" ry="195" fill="url(#glow)"/>
+<g fill="none" stroke="#ffebc3" stroke-width=".8" opacity=".32"><circle cx="434" cy="151" r="73"/><circle cx="434" cy="151" r="96"/><circle cx="434" cy="151" r="121"/></g>
+<circle cx="434" cy="151" r="54" fill="url(#orb)"/>
+<g fill="none" stroke="#ffeec8" stroke-linecap="round">
+<path opacity=".46" d="M246 93h98m6 0h14m-59 8h45M485 80h55m7 0h22m-68-6h19M450 128h142m-62 6h63M315 141h98" />
+<path opacity=".67" stroke-width="1.7" d="M354 133h53m88-13h60M526 82h23m-263 7h36"/></g>
+<g fill="none" stroke="#ffe7bf" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M339 54q7 0 11 5 3-7 10-8M370 40q4-1 7 3 3-5 8-6M369 67q4 0 6 3l6-5"/></g>
+<path fill="#a78873" d="M0 150L246 102 293 121 335 156 373 161 412 183 464 169 501 143 528 138 558 121 578 119 620 102V260H0Z"/>
+<path fill="#687875" d="M0 123L173 86 239 129 260 127 319 149 355 170 383 173 425 194 474 175 486 174 528 149 547 148 585 117 620 112V260H0Z"/>
+<path fill="url(#ridge)" d="M0 162L155 123 238 145 282 150 352 180 369 191 433 202 492 185 529 168 546 166 577 144 620 124V260H0Z"/>
+<path d="M362 199l97 1-15 7 38 4 63 32H257l60-24 83-10z" fill="#6a9991"/>
+<path d="M385 201h69m-53 3h36m-33 4h14m-25 2h53m-58 4h12m19 0h10m-45 4h52" stroke="#f4c390" fill="none" opacity=".77" stroke-linecap="round"/>
+<path fill="#154854" d="M0 142L132 98 202 147 237 151 281 187 354 201 393 210 318 228 224 260H0Z"/>
+<path fill="#1f5055" d="M620 145L575 168 546 172 492 198 441 205 495 219 620 239Z"/>
+<path fill="#0c3741" d="M0 214Q156 144 253 199T480 260H0ZM620 183L587 192 543 217 505 220 431 246 380 260H620Z"/>
+<path fill="#092b36" d="M620 198q-39 12-79 34t-83 28h162ZM0 181q161 0 219 33t127 46H0Z"/>
+<path fill="url(#fade)" d="M0 0H620V260H0Z"/>
+</svg>
+<div class="copy"><div class="tag">스킬 9개　·　독립 설치 가능</div>
+<h1>필요한 업무만 골라 쓰세요</h1><p>9개 스킬의 폴더 구조를 통일했습니다. 실행 규칙, 전용 코드, 사용법, 예시와 검사가 함께 들어 있습니다. 다른 스킬을 설치하지 않아도 됩니다.</p>
+<div class="links"><a href="#catalog">스킬 찾아보기 ↓</a><a href="#install">단독 설치 방법</a><a href="#new-skill">스킬 추가 ↓</a><a href="README.md">사용 안내</a></div></div></div>
+<section id="catalog"><fieldset class="filters"><legend>어떤 일을 맡길까요?</legend>
+<input type="radio" name="section" id="all" checked><label for="all">전체 9</label><input type="radio" name="section" id="daily"><label for="daily">일상 3</label><input type="radio" name="section" id="flow"><label for="flow">계획·보고 3</label><input type="radio" name="section" id="dev"><label for="dev">개발·문서 3</label>
+<div class="cards"><article class="card daily"><small>가상 대시보드</small><h3>아침 브리핑</h3><p>결정 대기와 막힌 업무를 확인하고 스프린트·운영 목록을 한 화면에서 봅니다.</p><pre>/morning-briefing</pre><div class="links"><a href=".claude/skills/morning-briefing/references/usage.md">입력과 사용법</a><a href=".claude/skills/morning-briefing/assets/examples/dashboard.json">입력 예시 ↗</a></div></article>
+<article class="card dev"><small>독립 검토 초안</small><h3>PR 리뷰</h3><p>한 PR을 세 관점에서 살펴보고 별도 검증을 거쳐 근거가 있는 의견과 보류를 구분합니다.</p><pre>/pr-automation demo</pre><div class="links"><a href=".claude/skills/pr-automation/references/usage.md">입력과 사용법</a><a href=".claude/skills/pr-automation/assets/examples/demo.json">변경 예시 ↗</a></div></article>
+<article class="card daily"><small>변경안 초안</small><h3>Jira 정리</h3><p>기한을 넘긴 티켓, PR 병합 후 남은 일, 차단 원인과 누락된 완료 조건을 찾습니다.</p><pre>/jira-maintenance demo</pre><div class="links"><a href=".claude/skills/jira-maintenance/references/usage.md">입력과 사용법</a><a href=".claude/skills/jira-maintenance/assets/examples/result.md">실행 예시 ↗</a></div></article>
+<article class="card flow"><small>보고 초안</small><h3>주간 보고</h3><p>기간 안의 기록으로 결과·운영·위험·결정 요청을 정리하고 병합과 배포를 구분합니다.</p><pre>/weekly-report demo</pre><div class="links"><a href=".claude/skills/weekly-report/references/usage.md">입력과 사용법</a><a href=".claude/skills/weekly-report/assets/examples/result.md">실행 예시 ↗</a></div></article>
+<article class="card daily"><small>회의록 정리</small><h3>회의 후속 조치</h3><p>합의와 제안, 나중에 정정된 기한을 구별하고 근거가 있는 후속 작업을 추립니다.</p><pre>/meeting-actions demo</pre><div class="links"><a href=".claude/skills/meeting-actions/references/usage.md">입력과 사용법</a><a href=".claude/skills/meeting-actions/assets/examples/result.md">실행 예시 ↗</a></div></article>
+<article class="card flow"><small>계획안</small><h3>스프린트 계획</h3><p>운영 대응 시간을 한 번만 빼고 선행 관계와 남은 용량에 맞춰 업무를 배치합니다.</p><pre>/sprint-planning demo</pre><div class="links"><a href=".claude/skills/sprint-planning/references/usage.md">입력과 사용법</a><a href=".claude/skills/sprint-planning/assets/examples/result.md">실행 예시 ↗</a></div></article>
+<article class="card flow"><small>회고 초안</small><h3>스프린트 회고</h3><p>처음 약속한 범위와 중도 추가를 분리하고 반복 병목에 대한 실험 하나를 제안합니다.</p><pre>/sprint-retrospective demo</pre><div class="links"><a href=".claude/skills/sprint-retrospective/references/usage.md">입력과 사용법</a><a href=".claude/skills/sprint-retrospective/assets/examples/result.md">실행 예시 ↗</a></div></article>
+<article class="card dev"><small>이슈 초안</small><h3>티켓 개발 인계</h3><p>여섯 필수 항목과 완료 조건별 검증법을 확인한 뒤 이슈와 테스트 계획을 작성합니다.</p><pre>/ticket-development demo</pre><div class="links"><a href=".claude/skills/ticket-development/references/usage.md">입력과 사용법</a><a href=".claude/skills/ticket-development/assets/examples/result.md">실행 예시 ↗</a></div></article>
+<article class="card dev"><small>문서 수정안</small><h3>위키 최신화</h3><p>위키 문구와 관찰 결과를 비교하고 근거나 승인이 빠진 항목은 보류합니다.</p><pre>/wiki-maintenance demo</pre><div class="links"><a href=".claude/skills/wiki-maintenance/references/usage.md">입력과 사용법</a><a href=".claude/skills/wiki-maintenance/assets/examples/result.md">실행 예시 ↗</a></div></article></div></fieldset></section>
+<section id="install"><div class="eyebrow">첫 실행</div><h2>한 폴더만 설치해도 됩니다</h2><ol>
+<li class="row"><div><h3>프로젝트 준비</h3><p>신뢰할 수 있는 프로젝트에서 스킬 명령과 허용 도구를 확인합니다. 전체를 쓸 때는 이 폴더에서 Claude Code를 여세요.</p></div></li>
+<li class="row"><div><h3>한 가지 업무만 가져갈 때</h3><p>예를 들어 <code>.claude/skills/sprint-planning/</code> 폴더 전체를 대상 프로젝트의 <code>.claude/skills/</code>에 복사합니다. 숨김 파일을 포함하되 개인 설정과 생성 결과는 제외하세요. 기존 폴더 위에 덮어쓰지 않습니다.</p>
+<pre>sprint-planning/
+├── SKILL.md
+├── references/usage.md
+├── scripts/prepare.py
+├── assets/examples/demo.json
+├── assets/examples/result.md
+└── tests/test_skill.py</pre>
+<p>각 스킬 폴더가 기준입니다. 브리핑은 assets/templates 아래에 HTML 템플릿도 포함합니다.</p></div></li>
+<li class="row"><div><h3>가상 자료부터 확인</h3><p>Python 3.11 이상을 사용합니다. 아래 명령은 개별 스킬 폴더에서 실행하세요. PR 검토의 전체 테스트에는 Git이 필요합니다.</p><pre>python3 -B -m unittest discover -s tests</pre>
+<p>로컬 입력을 지원하는 일곱 스킬은 <code>python3 -IB scripts/prepare.py --demo</code>로 가공한 근거를 확인할 수 있습니다. Claude Code에서 각 카드의 명령을 입력하면 자연어 초안까지 작성합니다.</p></div></li>
+<li class="row"><div><h3>승인된 자료로 전환</h3><p>로컬 입력을 지원하는 일곱 스킬에서 <code>assets/examples/demo.json</code>을 참고해 스킬별 <code>.local/input.json</code>을 준비하고 <code>demo</code> 대신 <code>local</code>로 요청합니다. 예를 들어 <code>/weekly-report local</code>입니다. 자료 검토와 모델 처리 승인이 먼저입니다.</p></div></li></ol>
+<div class="note"><b>외부 반영 없음</b>　로컬 입력을 지원하는 일곱 스킬은 사람이 준비한 입력으로 초안을 만듭니다. 실제 티켓 조회·변경, 코드 구현·PR 생성, 메시지와 문서 게시를 수행하지 않습니다. 브리핑은 가상 전용입니다. 실제 PR은 공개 GitHub에서만 읽습니다.</div>
+</section>
+<section id="new-skill"><div class="eyebrow">개발할 때만</div><h2>새 스킬을 만들 때는 예제에서 시작하세요</h2>
+<p>저장소 루트에서 아래 명령을 실행하면 <code>.claude/skills/release-check/</code>가 생깁니다. 이름은 예시입니다. 기존 폴더가 있으면 덮어쓰지 않습니다.</p>
+<pre>python3 -IB starter/create.py release-check</pre>
+<div class="cols">
+<div><h3>생성한 폴더에서 검사</h3><pre>python3 -B -m unittest discover -s tests
+python3 -IB scripts/prepare.py --demo</pre><p>기본 검사 3개가 통과하고 대기 업무 DEMO-1이 한 건 나와야 합니다. 새 세션에서 <code>/release-check demo</code>로도 확인할 수 있습니다.</p></div>
+<div><h3>업무에 맞게 바꿀 부분</h3><p>생성 직후에는 가상 대기 목록만 보여 줍니다. 스킬 설명, 입력과 판정 규칙, 표시할 항목과 중단 조건, 테스트를 실제 목적에 맞춰 함께 수정하세요. 실제 조회와 발송 권한은 생기지 않습니다.</p></div></div>
+<div class="note"><b>이 프로젝트에서 지킬 원칙</b>　스킬 간 필수 경로를 만들지 않습니다. 계산과 검증은 스크립트에, 설명은 references에, 템플릿과 예시는 assets에 둡니다. 개인 자료·인증 값·실행 결과는 재배포하지 않습니다.</div>
+<p style="margin-top:1rem"><a href="starter/README.md">생성 방법과 확인 항목 열기 ↗</a></p></section><footer><span>업무 자동화 · 가상 예시와 로컬 초안</span><a href="#top">맨 위로 ↑</a></footer></main></body></html>
