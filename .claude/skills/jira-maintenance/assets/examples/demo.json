@@ -1,0 +1,34 @@
+{
+  "as_of": "2026-06-15",
+  "complete": true,
+  "holidays": [],
+  "tickets": [
+    {
+      "id": "DEMO-42",
+      "state": "active",
+      "changed": "2026-06-10",
+      "due": "2026-06-12",
+      "acceptance": [],
+      "blocked_by": [],
+      "prs": [
+        {
+          "number": 18,
+          "state": "merged"
+        }
+      ]
+    },
+    {
+      "id": "DEMO-43",
+      "state": "blocked",
+      "changed": "2026-06-12",
+      "due": null,
+      "acceptance": [
+        "실습 실행 확인"
+      ],
+      "blocked_by": [
+        "DEMO-42"
+      ],
+      "prs": []
+    }
+  ]
+}

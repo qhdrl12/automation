@@ -1,0 +1,29 @@
+{
+  "complete": true,
+  "facts": [
+    {
+      "id": "F1",
+      "page": "GUIDE-2",
+      "documented": "상단에 다섯 건을 표시한다.",
+      "observed": "상단에 최대 세 건을 표시한다.",
+      "evidence": "DEMO-61",
+      "approved": true
+    },
+    {
+      "id": "F2",
+      "page": "GUIDE-2",
+      "documented": "요약을 자동 발송한다.",
+      "observed": "전송 방식을 논의 중이다.",
+      "evidence": null,
+      "approved": false
+    },
+    {
+      "id": "F3",
+      "page": "GUIDE-3",
+      "documented": "조회는 읽기 전용이다.",
+      "observed": "조회는 읽기 전용이다.",
+      "evidence": "DEMO-63",
+      "approved": true
+    }
+  ]
+}

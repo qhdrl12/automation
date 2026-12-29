@@ -1,0 +1,7 @@
+{
+  "complete": true,
+  "items": [
+    {"id": "DEMO-1", "state": "waiting"},
+    {"id": "DEMO-2", "state": "done"}
+  ]
+}

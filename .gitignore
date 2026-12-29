@@ -8,6 +8,12 @@ __pycache__/
 .DS_Store
 *-plan.html
 *.local.json
-examples/*.json
-!examples/morning.json
-/.review-local/
+*.local.yaml
+.local/
+.review-local/
+/examples/*.json
+**/assets/examples/*.json
+!**/assets/examples/morning.json
+!**/assets/examples/dashboard.json
+!**/assets/examples/demo.json
+/tools/evaluation/runs/

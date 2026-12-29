@@ -1,0 +1,52 @@
+{
+  "complete": true,
+  "capacity": 80,
+  "reserve": 20,
+  "resolved": [],
+  "items": [
+    {
+      "id": "DEMO-51",
+      "title": "운영 대응",
+      "hours": 12,
+      "priority": 1,
+      "operations": true,
+      "depends_on": []
+    },
+    {
+      "id": "DEMO-42",
+      "title": "실습 안내서",
+      "hours": 24,
+      "priority": 1,
+      "operations": false,
+      "depends_on": []
+    },
+    {
+      "id": "DEMO-43",
+      "title": "실습 준비",
+      "hours": 28,
+      "priority": 2,
+      "operations": false,
+      "depends_on": [
+        "DEMO-42"
+      ]
+    },
+    {
+      "id": "DEMO-44",
+      "title": "연동 검증",
+      "hours": 16,
+      "priority": 3,
+      "operations": false,
+      "depends_on": []
+    },
+    {
+      "id": "DEMO-45",
+      "title": "추가 장비",
+      "hours": 6,
+      "priority": 4,
+      "operations": false,
+      "depends_on": [
+        "EXT-3"
+      ]
+    }
+  ]
+}
