@@ -34,6 +34,22 @@ python3 -IB .claude/skills/weekly-report/scripts/prepare.py --demo
 - 나머지 7개 스킬은 `demo` 외에 `local`을 지원합니다. 스킬의 `assets/examples/demo.json` 형식에 맞춰 비식별화한 입력을 해당 스킬의 `.local/input.json`에 준비합니다. 예를 들어 `/weekly-report local`을 실행합니다. 입력이 없거나 검증에 실패하면 중단합니다. 예시로 대체하지 않습니다.
 - 비밀 값, 개인정보, 운영 원문을 넣지 마세요. 로컬 입력과 생성 결과를 커밋하지 않습니다. 자동 게시·승인·머지·일정 등록 기능은 없습니다.
 
+## 한 주의 자료를 이어서 쓰기
+
+각 스킬은 독립 실행합니다. 아래 단계는 필요한 것만 사용합니다. 새 서버나 공용 실행 파일, 업무 상태 DB가 없습니다. 다른 폴더를 읽거나 입력을 자동으로 저장하지 않습니다.
+
+1. **오전** · 브리핑의 가상 티켓 42와 후속 티켓 43을 확인합니다. 가상 팀에서 각각 DEMO-42와 DEMO-43으로 부릅니다. 실무에서는 기존 업무 키를 유지합니다. PR 검사 실패와 증거 부족은 결정 전 확인 사항으로 남깁니다.
+2. **업무 점검** · Jira 정리에서 점검 결과를 보고 `/jira-maintenance demo weekly`로 관찰 시점의 위험 기록을 받습니다. 승인한 로컬 입력은 `/jira-maintenance local weekly`입니다. 출력에는 업무 키와 관찰일, ID, 분류, 요약만 포함합니다. 모델 없는 실행은 아래 명령을 사용합니다.
+3. **계획 조정** · Jira tickets에서 이번에 계획할 항목의 id, state, blocked_by, due를 그대로 사용합니다. 계획 입력 items에 title, hours, priority, operations를 확인해 채웁니다. 기준일 as_of를 유지하고 완료한 업무는 resolved에만 넣습니다. 실제로 끝난 선행 작업과 이번 계획에 포함한 선행 작업을 구분합니다.
+4. **주간 보고** · 사람이 확인한 events를 주간 보고의 해당 기간 events에 합칩니다. 같은 ID와 내용은 한 번만 쓰며 상충하면 중단합니다. start와 end는 7일 이내의 범위입니다. 자료를 모두 검토한 뒤에만 complete를 true로 확인합니다. 예를 들어 6월 15일 관찰 기록은 6월 15~19일 보고에 넣고, 6월 8~14일 데모에 섞지 않습니다.
+5. **실행 전 확인** · 주간 보고 스킬의 새 .local/input.json을 검토하고 `/weekly-report local`로 초안을 받습니다. 월요일의 차단과 수요일의 완료를 함께 보존하고, 같은 업무의 병합과 완료를 두 건의 성과로 합산하지 않습니다.
+
+```sh
+python3 -IB .claude/skills/jira-maintenance/scripts/prepare.py --demo --weekly-events
+```
+
+위 명령은 JSON만 출력합니다. 표준 출력을 직접 사용하고 모델의 자연어 설명을 입력으로 전달하지 않습니다. 회의 결과와 계획 제안은 실제 데이터 변경 권한이 없습니다. 내장한 각 단독 demo는 서로 다른 시점의 예시이며 통합 사례의 최신 값으로 간주하지 마세요.
+
 ## 스킬 구조
 
 ```text
@@ -55,7 +71,7 @@ python3 -IB .claude/skills/weekly-report/scripts/prepare.py --demo
 python3 -IB tools/check.py
 ```
 
-기본 명령은 스킬별로 격리된 사본에서 테스트하고 생성기와 평가 도구까지 검사합니다. Git이 필요합니다. CI는 `tools/check.py skills`와 `tools/check.py review`를 나누어 실행합니다. 한 스킬만 확인하려면 해당 스킬 폴더에서 `python3 -B -m unittest discover -s tests`를 실행하세요.
+기본 명령은 스킬별로 격리된 사본에서 테스트하고 생성기와 평가 도구까지 검사합니다. Git이 필요합니다. CI에서는 `tools/check.py skills`와 `tools/check.py review`를 나누어 실행하고 가상 팀의 한 주도 검사합니다. [통합 테스트](tools/test_team_week.py)만 실행하려면 `python3 -IB tools/test_team_week.py -v`를 사용하세요. 한 스킬만 확인하려면 해당 스킬 폴더에서 `python3 -B -m unittest discover -s tests`를 실행하세요.
 
 새 스킬은 [생성 템플릿](starter/README.md)에서 시작합니다. [반복 평가와 채점](tools/evaluation/README.md)은 개발 도구입니다. 평가기가 단건 검토 코드를 참조하며, 스킬을 실행할 때 평가기를 설치할 필요는 없습니다.
 

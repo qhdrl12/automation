@@ -100,3 +100,15 @@ class Skill(unittest.TestCase):
         event["date"] = "2026-06-07"
         del event["note"]
         self.invoke(self.d, fail=True)
+
+    def test_merge_and_finish_are_one_work_item(self):
+        self.d["events"].append(dict(self.d["events"][0], id="E99", kind="done", note="인수 확인"))
+        out = self.invoke(self.d)
+        self.assertIn("완료 업무 2건 · 병합만 확인 0건", out)
+        self.assertIn("E99", out)
+        self.assertIn("E1", out)
+
+    def test_risk_is_not_a_completion_or_an_open_count(self):
+        self.assertIn("완료 업무 1건 · 병합만 확인 1건", self.invoke(self.d))
+        self.d["events"] = []
+        self.assertIn("완료 업무 0건", self.invoke(self.d))

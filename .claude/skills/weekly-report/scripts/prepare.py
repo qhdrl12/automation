@@ -64,14 +64,22 @@ def prepare(d):
         "next": "다음 계획",
     }
     groups: dict[str, list[str]] = {k: [] for k in labels}
+    completed, merged = set(), set()
     for e in records(d["events"]):
         stamp = date.fromisoformat(e["date"])
         kind = e["kind"]
         require(kind in labels)
         ref, note = key(e["ref"]), text(e["note"])
         if start <= stamp <= end:
+            if kind == "done":
+                completed.add(ref)
+            elif kind == "merged":
+                merged.add(ref)
             groups[kind].append(f"{stamp} · {ref} [{e['id']}] {note}")
     lines = [f"{start} ~ {end} · 기간 내 사건 {sum(map(len, groups.values()))}건"]
+    lines.append(
+        f"완료 업무 {len(completed)}건 · 병합만 확인 {len(merged - completed)}건 (기간 내 업무 키 기준)"
+    )
     for k, entries in groups.items():
         if entries:
             lines.extend([labels[k], *sorted(entries)])

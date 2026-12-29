@@ -296,3 +296,17 @@ class Dashboard(unittest.TestCase):
         data["jira"]["tickets"][-1]["incident"] = True
         with self.assertRaisesRegex(inputs.Incomplete, "중복"):
             dashboard.render(data)
+
+    def test_decision_guidance_respects_checks_and_dependents(self):
+        d = scenario("normal")
+        self.assertIn("후속 업무가 있어 오늘 검토", dashboard.render(d))
+        d["github"]["pull_requests"][0]["checks"] = "failure"
+        self.assertIn("검사 실패부터 확인", dashboard.render(d))
+        self.assertNotIn("후속 업무가 있어 오늘 검토", dashboard.render(d))
+        self.assertIn("검사 실패부터 확인", dashboard.run.render(d))
+
+    def test_unknown_choice_is_not_invented(self):
+        d = scenario("decisions")
+        page = dashboard.render(d)
+        self.assertIn("선택지 확인 필요", page)
+        self.assertIn("결정 근거부터 확인", page)

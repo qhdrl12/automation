@@ -52,20 +52,30 @@ def records(rows, field="id"):
 
 
 def prepare(d):
-    lines = []
+    facts = []
+    observations: dict[tuple[str, str], set[str]] = {}
     for t in records(d["facts"]):
         page = key(t["page"])
         before = text(t["documented"])
         after = text(t["observed"])
         require(type(t["approved"]) is bool)
         proof = key(t["evidence"]) if t["evidence"] is not None else None
-        if before == after:
+        observations.setdefault((page, before), set()).add(after)
+        facts.append((t["id"], page, before, after, proof, t["approved"]))
+
+    lines = []
+    for fact_id, page, before, after, proof, approved in facts:
+        conflict = len(observations[page, before]) > 1
+        if conflict:
+            status = "보류"
+        elif before == after:
             status = "일치"
-        elif not proof or not t["approved"]:
+        elif not proof or not approved:
             status = "보류"
         else:
             status = "수정 후보"
-        lines.append(f"{status} · {t['id']} · {page} · 근거 {proof or '미확인'}")
+        reason = " · 같은 페이지의 동일 문구에 관찰 충돌" if conflict else ""
+        lines.append(f"{status} · {fact_id} · {page} · 근거 {proof or '미확인'}{reason}")
         if status != "일치":
             lines.append(f"문서 {before} / 관찰 {after}")
     return "\n".join(lines) or "비교 대상 없음"

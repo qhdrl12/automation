@@ -102,8 +102,8 @@ code{overflow-wrap:anywhere}.prompt{user-select:text}
 <path fill="url(#fade)" d="M0 0H620V260H0Z"/>
 </svg>
 <div class="copy"><div class="tag">스킬 9개　·　독립 설치 가능</div>
-<h1>필요한 업무만 골라 쓰세요</h1><p>9개 스킬의 폴더 구조를 통일했습니다. 실행 규칙, 전용 코드, 사용법, 예시와 검사가 함께 들어 있습니다. 다른 스킬을 설치하지 않아도 됩니다.</p>
-<div class="links"><a href="#catalog">스킬 찾아보기 ↓</a><a href="#install">단독 설치 방법</a><a href="#new-skill">스킬 추가 ↓</a><a href="README.md">사용 안내</a></div></div></div>
+<h1>필요한 업무만 골라 쓰세요</h1><p>선행 관계를 점검하고 Jira에서 관찰한 위험을 주간 보고에 이어서 씁니다. 9개 스킬은 필요한 폴더만 골라 설치하세요.</p>
+<div class="links"><a href="#catalog">스킬 찾아보기 ↓</a><a href="#week">가상 팀의 한 주 ↓</a><a href="#install">단독 설치 방법</a><a href="#new-skill">스킬 추가 ↓</a><a href="README.md">사용 안내</a></div></div></div>
 <section id="catalog"><fieldset class="filters"><legend>어떤 일을 맡길까요?</legend>
 <input type="radio" name="section" id="all" checked><label for="all">전체 9</label><input type="radio" name="section" id="daily"><label for="daily">일상 3</label><input type="radio" name="section" id="flow"><label for="flow">계획·보고 3</label><input type="radio" name="section" id="dev"><label for="dev">개발·문서 3</label>
 <div class="cards"><article class="card daily"><small>가상 대시보드</small><h3>아침 브리핑</h3><p>결정 대기와 막힌 업무를 확인하고 스프린트·운영 목록을 한 화면에서 봅니다.</p><pre>/morning-briefing</pre><div class="links"><a href=".claude/skills/morning-briefing/references/usage.md">입력과 사용법</a><a href=".claude/skills/morning-briefing/assets/examples/dashboard.json">입력 예시 ↗</a></div></article>
@@ -115,6 +115,14 @@ code{overflow-wrap:anywhere}.prompt{user-select:text}
 <article class="card flow"><small>회고 초안</small><h3>스프린트 회고</h3><p>처음 약속한 범위와 중도 추가를 분리하고 반복 병목에 대한 실험 하나를 제안합니다.</p><pre>/sprint-retrospective demo</pre><div class="links"><a href=".claude/skills/sprint-retrospective/references/usage.md">입력과 사용법</a><a href=".claude/skills/sprint-retrospective/assets/examples/result.md">실행 예시 ↗</a></div></article>
 <article class="card dev"><small>이슈 초안</small><h3>티켓 개발 인계</h3><p>여섯 필수 항목과 완료 조건별 검증법을 확인한 뒤 이슈와 테스트 계획을 작성합니다.</p><pre>/ticket-development demo</pre><div class="links"><a href=".claude/skills/ticket-development/references/usage.md">입력과 사용법</a><a href=".claude/skills/ticket-development/assets/examples/result.md">실행 예시 ↗</a></div></article>
 <article class="card dev"><small>문서 수정안</small><h3>위키 최신화</h3><p>위키 문구와 관찰 결과를 비교하고 근거나 승인이 빠진 항목은 보류합니다.</p><pre>/wiki-maintenance demo</pre><div class="links"><a href=".claude/skills/wiki-maintenance/references/usage.md">입력과 사용법</a><a href=".claude/skills/wiki-maintenance/assets/examples/result.md">실행 예시 ↗</a></div></article></div></fieldset></section>
+<section id="week"><div class="eyebrow">가상 팀의 한 주　·　6월 15일~19일</div>
+<h2>계획할 시간은 60시간인데 왜 착수할 일이 없을까요?</h2>
+<p>월요일 아침에는 안내서 검토가 실습 준비를 막고 있었습니다. 회의에서 안내서도 실습 준비를 기다린다는 새 정보가 들어와 계획을 다시 계산했습니다.</p>
+<div class="stats"><div><span>운영 확보</span><b>20시간</b></div><div><span>서로 대기</span><b>2건 · 52시간</b></div><div><span>후속 영향</span><b>1건 · 16시간</b></div><div><span>현재 선정</span><b>0시간</b></div></div>
+<ol><li class="row"><div><h3>리드가 확인할 결정</h3><p>안내서와 실습 준비가 서로를 기다립니다. 공통 준비 작업을 분리할 수 있는지 먼저 확인하세요. 분리가 어렵다면 영향을 받는 목록 검증까지 포함해 기한을 재협의합니다.</p></div></li>
+<li class="row"><div><h3>선행 관계를 정정한 뒤</h3><p>안내서를 먼저 작성할 수 있다고 사람이 확인하면 24시간과 28시간짜리 업무를 순서대로 제안합니다. 남는 8시간으로는 목록 검증 16시간을 넣을 수 없습니다. 운영이 30시간으로 늘면 계획 후보는 안내서 24시간 한 건으로 줄어듭니다.</p></div></li>
+<li class="row"><div><h3>금요일 보고에 남길 근거</h3><p>월요일의 차단, 화요일의 PR 병합, 수요일의 인수 완료를 구분합니다. 안내서의 완료 실적은 한 건입니다. 중복 수집된 관찰은 한 번만 표시합니다.</p><pre>/jira-maintenance demo weekly</pre><p>단독 데모로 출력 형식을 확인하세요. 보고 기간과 관찰일을 맞춘 뒤 검토한 events만 전달합니다.</p></div></li></ol>
+<div class="note"><b>가상 시나리오 재현</b>　저장소 루트에서 <code>python3 -IB tools/test_team_week.py -v</code>를 실행하세요. 단독 데모는 각각 독립된 예시입니다. <a href="README.md">업무 자료 전달 방법 ↗</a></div></section>
 <section id="install"><div class="eyebrow">첫 실행</div><h2>한 폴더만 설치해도 됩니다</h2><ol>
 <li class="row"><div><h3>프로젝트 준비</h3><p>신뢰할 수 있는 프로젝트에서 스킬 명령과 허용 도구를 확인합니다. 전체를 쓸 때는 이 폴더에서 Claude Code를 여세요.</p></div></li>
 <li class="row"><div><h3>한 가지 업무만 가져갈 때</h3><p>예를 들어 <code>.claude/skills/sprint-planning/</code> 폴더 전체를 대상 프로젝트의 <code>.claude/skills/</code>에 복사합니다. 숨김 파일을 포함하되 개인 설정과 생성 결과는 제외하세요. 기존 폴더 위에 덮어쓰지 않습니다.</p>

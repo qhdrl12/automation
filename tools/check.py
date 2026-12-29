@@ -66,6 +66,9 @@ def main():
     if args.group in ("all", "review"):
         check_skill(REVIEW)
         run_tests(ROOT / "tools/evaluation")
+    if args.group == "all":
+        print("\n== team week ==", flush=True)
+        subprocess.run([sys.executable, "-IB", ROOT / "tools/test_team_week.py"], check=True)
 
 
 if __name__ == "__main__":

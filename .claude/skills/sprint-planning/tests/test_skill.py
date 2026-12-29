@@ -109,3 +109,91 @@ class Skill(unittest.TestCase):
         operation = next(line for line in out.splitlines() if line.startswith("운영 ·"))
         self.assertIn("DEMO-42(이번 계획)", operation)
         self.assertNotIn("선행 대기", operation)
+
+    def test_cycle_excludes_downstream_and_unrelated_work(self):
+        ops, a, b, c, free = self.d["items"]
+        a["depends_on"] = [b["id"]]
+        c["depends_on"] = [a["id"], b["id"]]
+        free["depends_on"] = []
+        out = self.invoke(self.d)
+        self.assertIn("순환 2건 · 52시간 · DEMO-42, DEMO-43", out)
+        self.assertIn("순환 여파 1건 · 16시간 · DEMO-44", out)
+        self.assertIn("선정 · DEMO-45", out)
+        self.assertIn("선행 대기", out)
+        self.assertIn("추천", out)
+        self.assertIn("대안", out)
+        self.d["items"].reverse()
+        self.assertEqual(out, self.invoke(self.d))
+
+    def test_cycle_includes_operations_without_double_counting(self):
+        ops, a, b, c, last = self.d["items"]
+        ops["depends_on"] = [b["id"]]
+        a["depends_on"] = [ops["id"]]
+        c["depends_on"] = [a["id"]]
+        last["depends_on"] = [c["id"]]
+        out = self.invoke(self.d)
+        self.assertIn("순환 3건 · 64시간", out)
+        self.assertIn("순환 여파 2건 · 22시간", out)
+        self.assertIn("계획 가능 60시간 · 선정 0시간", out)
+
+    def test_two_cycles_and_one_shared_descendant(self):
+        a, b, c, d, e = self.d["items"]
+        for x, y in ((a, b), (b, a), (c, d), (d, c)):
+            x["depends_on"] = [y["id"]]
+        e["depends_on"] = [b["id"], c["id"]]
+        out = self.invoke(self.d)
+        self.assertEqual(out.count("순환 2건"), 2)
+        self.assertIn("순환 여파 1건 · 6시간 · DEMO-45", out)
+
+    def test_external_blocker_and_duplicates_are_not_a_cycle(self):
+        a, b = self.d["items"][1:3]
+        a["depends_on"] = ["EXT-3", "EXT-3"]
+        out = self.invoke(self.d)
+        self.assertNotIn("순환", out)
+        self.assertIn("병목 EXT-3 · 후속 3건 · 58시간", out)
+        self.d["resolved"] = ["EXT-3"]
+        self.assertNotIn("병목 EXT-3", self.invoke(self.d))
+
+    def test_jira_dependencies_and_dates(self):
+        self.d["as_of"] = "2026-06-15"
+        a, b = self.d["items"][1:3]
+        b["blocked_by"] = b.pop("depends_on")
+        a["due"], b["due"] = "2026-06-14", "2026-06-15"
+        out = self.invoke(self.d)
+        self.assertIn("기한 초과 · DEMO-42", out)
+        self.assertIn("오늘 기한 · DEMO-43", out)
+        self.assertIn("DEMO-42(이번 계획)", out)
+        b["depends_on"] = ["OTHER-1"]
+        self.invoke(self.d, fail=True)
+
+    def test_unexplained_block_and_completed_work_not_selected(self):
+        a = self.d["items"][1]
+        a.update(state="blocked", blocked_by=[])
+        out = self.invoke(self.d)
+        self.assertIn("차단 원인 미확인", out)
+        self.assertNotIn("선정 · DEMO-42", out)
+        a.update(state="done")
+        self.invoke(self.d, fail=True)
+
+    def test_reject_unanchored_or_bad_dates(self):
+        self.d["items"][1]["due"] = "2026-06-15"
+        self.invoke(self.d, fail=True)
+        self.d["as_of"] = "2026-06-15"
+        self.d["items"][1]["due"] = "2026-W25-1"
+        self.invoke(self.d, fail=True)
+
+    def test_capacity_shortfall_is_not_additional_available_time(self):
+        out = self.invoke(self.d)
+        self.assertIn("DEMO-44", out)
+        self.assertIn("8시간 부족", out)
+        self.assertIn("잔여 8시간", out)
+
+    def test_cycle_summary_and_snapshot_time_are_unambiguous(self):
+        self.d["as_of"] = "2026-06-15"
+        self.d["items"][1].update(due=self.d["as_of"], depends_on=["DEMO-43"])
+        self.d["items"][3]["depends_on"] = ["DEMO-43"]
+        self.d["items"].pop()
+        out = self.invoke(self.d)
+        self.assertIn("판단 기준일 2026-06-15", out)
+        self.assertIn("순환 관련 전체 3건 · 68시간", out)
+        self.assertNotIn("독립 업무를 먼저 진행", out)

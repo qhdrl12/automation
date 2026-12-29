@@ -13,7 +13,7 @@ class Skill(unittest.TestCase):
     def setUp(self):
         self.d = json.loads((ROOT / "assets/examples/demo.json").read_text(encoding="utf-8"))
 
-    def invoke(self, data=None, *, raw=None, mode="--local", fail=False):
+    def invoke(self, data=None, *, raw=None, mode="--local", fail=False, weekly=False):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)
             target = home / "scripts/prepare.py"
@@ -25,7 +25,15 @@ class Skill(unittest.TestCase):
                 path.write_text(raw if raw is not None else json.dumps(data), encoding="utf-8")
             before = set(home.rglob("*"))
             output = subprocess.run(
-                [sys.executable, "-IB", "-X", "utf8", str(target), mode],
+                [
+                    sys.executable,
+                    "-IB",
+                    "-X",
+                    "utf8",
+                    str(target),
+                    mode,
+                    *(["--weekly-events"] if weekly else []),
+                ],
                 cwd=home.parent,
                 capture_output=True,
                 encoding="utf-8",
@@ -39,7 +47,8 @@ class Skill(unittest.TestCase):
                 self.assertNotIn("Traceback", output.stderr)
             else:
                 self.assertEqual(output.returncode, 0, output.stderr)
-                self.assertIn("로컬 입력", output.stdout)
+                if not weekly:
+                    self.assertIn("로컬 입력", output.stdout)
             return output.stdout
 
     def test_demo(self):
@@ -132,3 +141,27 @@ class Skill(unittest.TestCase):
         self.assertIn("기한 초과 2026-06-14", self.invoke(self.d))
         ticket["state"] = "done"
         self.assertIn("확인 대상 0건", self.invoke(self.d))
+
+    def test_weekly_export_is_stable_minimal_and_validated(self):
+        self.d["tickets"][1]["acceptance"] = ["HIDDEN"]
+        blob = self.invoke(self.d, weekly=True)
+        self.assertNotIn("HIDDEN", blob)
+        events = json.loads(blob)["events"]
+        self.assertEqual({e["ref"] for e in events}, {"DEMO-42", "DEMO-43"})
+        self.assertTrue(all(e["kind"] == "risk" and e["date"] == self.d["as_of"] for e in events))
+        self.d["tickets"].reverse()
+        self.assertEqual(blob, self.invoke(self.d, weekly=True))
+        self.d["complete"] = False
+        self.invoke(self.d, weekly=True, fail=True)
+
+    def test_overdue_today_and_days_off(self):
+        self.d["tickets"][1]["due"] = "2026-06-15"
+        out = self.invoke(self.d)
+        self.assertIn("오늘 기한", out)
+        self.assertIn("기한 초과", out)
+        self.d["tickets"][1]["due"] = "2026-W25-1"
+        self.invoke(self.d, fail=True)
+
+    def test_clean_jira_exports_no_events(self):
+        self.d["tickets"] = []
+        self.assertEqual(json.loads(self.invoke(self.d, weekly=True)), {"events": []})

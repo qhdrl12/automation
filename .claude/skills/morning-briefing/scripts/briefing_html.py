@@ -111,7 +111,11 @@ def focus(b, rows, dependents):
                     + ", ".join(dependents[n][:3])
                     + (f" 외 {len(dependents[n]) - 3}건" if len(dependents[n]) > 3 else "")
                 )
-            advise = choices
+            advise = (
+                choices
+                + " · 추천 "
+                + run.decision_advice(ticket, b.linked.get(n, []), dependents[n])
+            )
         if index == 0:
             proof = (
                 row.reviews[0]
@@ -139,6 +143,7 @@ def approvals(b, rows, dependents):
         if "decision" in row.signals:
             _, choices, deadline = decision_text(ticket)
             impact = " · 후속 " + ", ".join(dependents[n]) if dependents[n] else ""
+            advice = run.decision_advice(ticket, b.linked.get(n, []), dependents[n])
             decisions.append(
                 (
                     ticket["decision"]["due"] or date.max,
@@ -146,7 +151,7 @@ def approvals(b, rows, dependents):
                     entry(
                         f"#{n}",
                         title(ticket),
-                        f"{deadline} · {choices}{impact}",
+                        f"{deadline} · {choices}{impact} · 추천 {advice}",
                         f'data-decision="{n}"',
                     ),
                 )
