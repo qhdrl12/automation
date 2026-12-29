@@ -39,7 +39,7 @@ def key(s):
 
 def records(rows, field="id"):
     require(isinstance(rows, list) and len(rows) <= 500)
-    found = {}
+    found: dict[str, dict] = {}
     for row in rows:
         ident = key(row[field])
         if ident in found:
@@ -63,7 +63,7 @@ def prepare(d):
         "decision": "결정",
         "next": "다음 계획",
     }
-    groups = {k: [] for k in labels}
+    groups: dict[str, list[str]] = {k: [] for k in labels}
     for e in records(d["events"]):
         stamp = date.fromisoformat(e["date"])
         kind = e["kind"]

@@ -165,10 +165,11 @@ def nearby_ranges(changed, source, gaps):
 
 
 def collect(files, read_source, *, complete_statements=True):
-    snippets, gaps = [], set()
+    snippets: list[dict] = []
+    gaps: set[str] = set()
     budget, room = MAX_BYTES, MAX_LINES
-    loaded = {}
-    seen = {}
+    loaded: dict[str, str | bool | None] = {}
+    seen: dict[str, set[int]] = {}
     module_requests: dict[tuple[str, ...], set[str]] = {}
     required_members: dict[tuple[str, ...], set[str]] = {}
 

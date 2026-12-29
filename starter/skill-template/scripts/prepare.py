@@ -18,7 +18,7 @@ def unique(pairs):
 def pending(data):
     if data["complete"] is not True or not isinstance(data["items"], list):
         raise ValueError
-    seen = {}
+    seen: dict[str, str] = {}
     for item in data["items"]:
         key, state = item["id"], item["state"]
         if not re.fullmatch(r"[A-Z][A-Z0-9]{0,15}-[0-9]{1,8}", key) or state not in (

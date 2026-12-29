@@ -7,13 +7,17 @@ import re
 import secrets
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 # Evaluation depends on the public skill, never the other way around.
 SKILL_SCRIPTS = Path(__file__).resolve().parents[2] / ".claude/skills/pr-automation/scripts"
 if not (SKILL_SCRIPTS / "pr_review.py").is_file():
     raise SystemExit("PR 검토 스킬이 필요합니다.")
-sys.path.insert(0, str(SKILL_SCRIPTS))
-import pr_review as r  # noqa: E402
+if TYPE_CHECKING:
+    from scripts import pr_review as r
+else:
+    sys.path.insert(0, str(SKILL_SCRIPTS))
+    import pr_review as r
 
 write_once = r.write_once
 
@@ -64,7 +68,7 @@ def initialize(root, samples, repeats):
 
 
 def setup(root, config):
-    samples = {}
+    samples: dict[str, dict[str, dict]] = {}
     for name, case in config["cases"].items():
         repo, pr = case["repo"], case["pr"]
         path = Path(case["root"]).resolve(strict=True)
@@ -85,7 +89,7 @@ def trials(root):
         r.check(re.fullmatch("[a-z][a-z0-9_-]{0,47}", name), "사례 이름 오류")
         samples[name] = {side: r.read_json(root / "inputs" / name, side) for side in ("a", "b")}
     r.check(plan == design(samples, plan["repeats"]), "고정된 입력이 변경됐습니다.")
-    seen = set()
+    seen: set[str] = set()
     for name, pair in samples.items():
         for side, snapshot in pair.items():
             for n in range(1, plan["repeats"] + 1):
@@ -129,7 +133,7 @@ def queue_verification(root):
 
 
 def checked_runs(root):
-    cases = {}
+    cases: dict[str, dict[str, list[dict]]] = {}
     drafts = []
     steps, legacy = verification_trials(root)
     for name, side, _n, d, snapshot in steps:
@@ -315,7 +319,7 @@ def score(root, gold):
     for name, pair in cases.items():
         mapping = matches_for(root, gold, name, pair)
         indices, _ = candidate_set(pair)
-        summary = {"comparisons": len(pair["a"]), "references": len(mapping)}
+        summary: dict[str, Any] = {"comparisons": len(pair["a"]), "references": len(mapping)}
         for side, runs in pair.items():
             rows = [measure(run, indices, mapping) for run in runs]
             summary[side] = {

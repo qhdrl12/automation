@@ -16,7 +16,7 @@ class PairedEvaluation(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "bench"
-        self.samples = {"demo": {}}
+        self.samples: dict[str, dict[str, dict]] = {"demo": {}}
         for rev, version in zip(("a", "b"), ("2", "3"), strict=True):
             self.samples["demo"][rev] = dict(
                 repo="example/project",

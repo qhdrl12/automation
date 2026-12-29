@@ -70,7 +70,7 @@ class HandoffTests(unittest.TestCase):
             with self.assertRaises(review.Stop):
                 review.save_verification(self.root, data)
         self.assertFalse(list(self.root.iterdir()))
-        pairs = {"product": {"a": [], "b": []}}
+        pairs: dict[str, dict[str, list[dict]]] = {"product": {"a": [], "b": []}}
         refs = {"product": [dict(id="issue", condition="입력", impact="영향")]}
         with (
             patch.object(evaluation, "frozen", return_value=pairs),

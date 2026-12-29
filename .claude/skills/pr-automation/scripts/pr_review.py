@@ -11,8 +11,9 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-if __package__:
+if TYPE_CHECKING or __package__:
     from . import review_context
 else:
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -451,7 +452,8 @@ def safe_text(text, field="응답"):
     for form in (text, " ".join(text.split()), rendered):
         match = SENSITIVE.search(form)
         if match:
-            raise Stop(f"민감 정보 확인 필요 · {field} · {RISK_NAMES[match.lastgroup]}")
+            risk = RISK_NAMES.get(match.lastgroup or "", "미분류")
+            raise Stop(f"민감 정보 확인 필요 · {field} · {risk}")
     return rendered
 
 
@@ -546,7 +548,7 @@ def collect(directory, verified):
     check(verified == manifest, "기준 커밋 또는 검토 자료가 달라졌습니다.")
     locations = {f["path"]: set(f["targets"]) for f in verified["files"]}
     severity = ("높음", "중간", "낮음")
-    entries = {}
+    entries: dict[tuple[int, str, str, tuple[str, ...]], list[str]] = {}
     original_claims = {}
     summaries = []
     probes = []
@@ -573,7 +575,7 @@ def collect(directory, verified):
             entries.setdefault(key, []).append(f"{role}/{index}")
             # Pass validated JSON values to the verifier. Escaping is for display only.
             original_claims[key] = finding_identity(item)
-    candidates = []
+    candidates: list[dict] = []
     claims = []
     for (rank, path, line, row), sources in sorted(entries.items(), key=lambda item: item[0][1:]):
         claims.append({"id": len(candidates) + 1, **original_claims[rank, path, line, row]})

@@ -38,7 +38,7 @@ def key(s):
 
 def records(rows, field="id"):
     require(isinstance(rows, list) and len(rows) <= 500)
-    found = {}
+    found: dict[str, dict] = {}
     for row in rows:
         ident = key(row[field])
         if ident in found:
