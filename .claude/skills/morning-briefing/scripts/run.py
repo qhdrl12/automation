@@ -41,6 +41,26 @@ def review_priority(pr, blocking):
     return 5 if pr.get("risk") == "high" else 6
 
 
+def decision_advice(ticket, pulls, dependents):
+    kind = ticket["decision"].get("kind")
+    if kind not in ("review_first", "scope"):
+        return "선택지가 없어 결정 근거부터 확인"
+    pending = [p for p in pulls if p["state"] in ("open", "draft")]
+    if ticket["incident"]:
+        return "긴급 장애 대응을 우선하고 결정 시점 재확인"
+    if any(p.get("checks") == "failure" for p in pending):
+        return "검사 실패부터 확인하고 영향 범위 판단"
+    if kind == "scope":
+        return "배포 근거가 부족해 영향 범위와 보류 가능 항목부터 확인"
+    if not any(p["state"] == "open" for p in pending):
+        return "열린 변경이 없어 검토 대상부터 확인"
+    if any(p.get("checks") != "success" or p["state"] == "draft" for p in pending):
+        return "검사 또는 초안 상태를 확인한 뒤 검토 시점 결정"
+    if dependents:
+        return "후속 업무가 있어 오늘 검토"
+    return "후속 대기가 확인되지 않아 검토 기한부터 확인"
+
+
 def summarize(ticket, tickets, outside_states, pulls, dependents, today, holidays):
     state = ticket["state"]
     done = state == "done"
@@ -63,6 +83,7 @@ def summarize(ticket, tickets, outside_states, pulls, dependents, today, holiday
             question = f"오늘 먼저 검토할까요?\n   선택  오늘 검토 / 일정 조정   영향  {impact}"
         elif decision.get("kind") == "scope":
             question = "배포 범위를 확정할까요? — 전체 반영 / 일부 보류"
+        question += "\n   추천  " + decision_advice(ticket, pulls, dependents)
         actions.append((0, deadline or date.max, question))
     if not done:
         blocked = state == "blocked"

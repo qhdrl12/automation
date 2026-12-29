@@ -1,5 +1,6 @@
 """Prepare local, redacted evidence for this skill. No remote access or writes."""
 
+import hashlib
 import json
 import re
 import sys
@@ -52,19 +53,26 @@ def records(rows, field="id"):
     return list(found.values())
 
 
-def prepare(d):
-    today = date.fromisoformat(d["as_of"])
+def calendar_day(value):
+    parsed = date.fromisoformat(value)
+    require(parsed.isoformat() == value)
+    return parsed
+
+
+def prepare(d, *, weekly=False):
+    today = calendar_day(d["as_of"])
     days = d["holidays"]
     require(isinstance(days, list))
-    off = {date.fromisoformat(x) for x in days}
+    off = {calendar_day(x) for x in days}
     issues = []
+    events = []
     prs: dict[int, tuple[str, str]] = {}
     for t in records(d["tickets"]):
         k = t["id"]
         state = t["state"]
-        require(state in ("active", "planned", "blocked", "done"))
-        changed = date.fromisoformat(t["changed"]) if t["changed"] is not None else None
-        deadline = date.fromisoformat(t["due"]) if t["due"] is not None else None
+        require(state in ("active", "planned", "waiting", "blocked", "done"))
+        changed = calendar_day(t["changed"]) if t["changed"] is not None else None
+        deadline = calendar_day(t["due"]) if t["due"] is not None else None
         require(not changed or changed <= today)
         require(isinstance(t["acceptance"], list) and all(text(x) for x in t["acceptance"]))
         require(isinstance(t["blocked_by"], list) and k not in t["blocked_by"])
@@ -104,7 +112,25 @@ def prepare(d):
                     if age >= 3:
                         reasons.append(f"정체 후보 {age}영업일")
         overdue = state != "done" and deadline is not None and deadline < today
+        if state != "done" and deadline == today:
+            reasons.append("오늘 기한")
         if reasons or overdue:
+            if weekly:
+                # A dated observation, never a new completion or an unresolved status.
+                labels = [reason.split(" · ")[0] for reason in reasons]
+                if overdue:
+                    labels.append("기한 초과")
+                digest = hashlib.sha256(k.encode()).hexdigest()[:24]
+                events.append(
+                    dict(
+                        id=f"jira-{today}-{digest}",
+                        ref=k,
+                        date=str(today),
+                        kind="risk",
+                        note="Jira 점검 당시 " + ", ".join(labels),
+                    )
+                )
+                continue
             label = "기한 초과" if overdue else "기한"
             reasons.append(f"{label} {deadline or '미확인'}")
             if t["acceptance"]:
@@ -114,12 +140,15 @@ def prepare(d):
             if linked:
                 reasons.append(", ".join(f"PR #{n} {linked[n]}" for n in sorted(linked)))
             issues.append(f"{k} [{state}] · " + " / ".join(reasons))
+    if weekly:
+        return json.dumps({"events": sorted(events, key=lambda e: e["ref"])}, ensure_ascii=False)
     return "\n".join([f"기준일 {today} · 확인 대상 {len(issues)}건", *issues])
 
 
 def main():
     try:
-        require(len(sys.argv) == 2 and sys.argv[1] in ("--demo", "--local"))
+        weekly = sys.argv[2:] == ["--weekly-events"]
+        require((len(sys.argv) == 2 or weekly) and sys.argv[1] in ("--demo", "--local"))
         demo = sys.argv[1] == "--demo"
         path = ROOT / ("assets/examples/demo.json" if demo else ".local/input.json")
         require(
@@ -130,8 +159,9 @@ def main():
         )
         data = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=unique)
         require(data["complete"] is True)
-        body = prepare(data)
-        print(("가상 예시" if demo else "로컬 입력") + " · 초안 준비 · 외부 반영 없음")
+        body = prepare(data, weekly=weekly)
+        if not weekly:
+            print(("가상 예시" if demo else "로컬 입력") + " · 초안 준비 · 외부 반영 없음")
         print(body)
         return 0
     except (

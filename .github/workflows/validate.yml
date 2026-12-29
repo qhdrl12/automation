@@ -20,3 +20,5 @@ jobs:
           persist-credentials: false
       - name: Run offline tests in separate Python processes
         run: python3 -IB tools/check.py skills
+      - name: Verify handoffs across a synthetic team week
+        run: python3 -IB tools/test_team_week.py -v
